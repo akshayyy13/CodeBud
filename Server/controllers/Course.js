@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const Course = require("../models/Course");
 const Category = require("../models/Category");
 const Section = require("../models/Section");
@@ -31,8 +32,6 @@ exports.createCourse = async (req, res) => {
     const tag = JSON.parse(_tag);
     const instructions = JSON.parse(_instructions);
 
-    console.log("tag", tag);
-    console.log("instructions", instructions);
 
     // Check if any of the required fields are missing
     if (
@@ -78,7 +77,6 @@ exports.createCourse = async (req, res) => {
       thumbnail,
       process.env.FOLDER_NAME
     );
-    console.log(thumbnailImage);
     // Create a new course with the given details
     const newCourse = await Course.create({
       courseName,
@@ -103,7 +101,7 @@ exports.createCourse = async (req, res) => {
           courses: newCourse._id,
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
     // Add the new course to the Categories
     const categoryDetails2 = await Category.findByIdAndUpdate(
@@ -113,9 +111,8 @@ exports.createCourse = async (req, res) => {
           courses: newCourse._id,
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     );
-    console.log("HEREEEEEEEE", categoryDetails2);
     // Return the new course and a success message
     res.status(200).json({
       success: true,
@@ -135,47 +132,51 @@ exports.createCourse = async (req, res) => {
 // Edit Course Details
 exports.editCourse = async (req, res) => {
   try {
-    const { courseId } = req.body;
-    const updates = req.body;
-    const course = await Course.findById(courseId);
+    const course = req.ownedCourse;
+    const editableFields = [
+      "courseName",
+      "courseDescription",
+      "whatYouWillLearn",
+      "price",
+      "tag",
+      "category",
+      "instructions",
+      "status",
+    ];
 
-    if (!course) {
-      return res.status(404).json({ error: "Course not found" });
-    }
-
-    // If Thumbnail Image is found, update it
-    if (req.files) {
-      console.log("thumbnail update");
-      const thumbnail = req.files.thumbnailImage;
-      const thumbnailImage = await uploadImageToCloudinary(
-        thumbnail,
-        process.env.FOLDER_NAME
-      );
-      course.thumbnail = thumbnailImage.secure_url;
-    }
-
-    // Update only the fields that are present in the request body
-    for (const key in updates) {
-      if (updates.hasOwnProperty(key)) {
-        if (key === "tag" || key === "instructions") {
-          course[key] = JSON.parse(updates[key]);
-        } else {
-          course[key] = updates[key];
-        }
+    for (const field of editableFields) {
+      const value = req.body[field];
+      if (value === undefined) {
+        continue;
       }
+      if (field === "tag" || field === "instructions") {
+        let values = value;
+        if (typeof value === "string") {
+          try {
+            values = JSON.parse(value);
+          } catch {
+            values = null;
+          }
+        }
+        if (!Array.isArray(values) || !values.every((item) => typeof item === "string")) {
+          return res.status(400).json({ success: false, message: `Invalid ${field}` });
+        }
+        course[field] = values;
+      } else {
+        course[field] = value;
+      }
+    }
+
+    const thumbnail = req.files?.thumbnailImage;
+    if (thumbnail) {
+      const uploadedThumbnail = await uploadImageToCloudinary(thumbnail, process.env.FOLDER_NAME);
+      course.thumbnail = uploadedThumbnail.secure_url;
     }
 
     await course.save();
 
-    const updatedCourse = await Course.findOne({
-      _id: courseId,
-    })
-      .populate({
-        path: "instructor",
-        populate: {
-          path: "additionalDetails",
-        },
-      })
+    const updatedCourse = await Course.findById(course._id)
+      .populate(instructorDetails)
       .populate("category")
       .populate("ratingAndReviews")
       .populate({
@@ -214,7 +215,7 @@ exports.getAllCourses = async (req, res) => {
         studentsEnrolled: true,
       }
     )
-      .populate("instructor")
+      .populate("instructor", "firstName lastName image")
       .exec();
 
     return res.status(200).json({
@@ -231,136 +232,97 @@ exports.getAllCourses = async (req, res) => {
   }
 };
 
+const instructorDetails = {
+  path: "instructor",
+  select: "firstName lastName image additionalDetails",
+  populate: { path: "additionalDetails", select: "about" },
+};
+
+function getCourseDuration(course) {
+  let seconds = 0;
+  for (const section of course.courseContent) {
+    for (const lecture of section.subSection) {
+      seconds += parseInt(lecture.timeDuration, 10) || 0;
+    }
+  }
+  return convertSecondsToDuration(seconds);
+}
+
 exports.getCourseDetails = async (req, res) => {
   try {
-    const { courseId } = req.body;
-    const courseDetails = await Course.findOne({
-      _id: courseId,
-    })
-      .populate({
-        path: "instructor",
-        populate: {
-          path: "additionalDetails",
-        },
-      })
+    const { courseId } = req.body || {};
+    if (!mongoose.isObjectIdOrHexString(courseId)) {
+      return res.status(400).json({ success: false, message: "Invalid course ID" });
+    }
+
+    const courseDetails = await Course.findOne({ _id: courseId, status: "Published" })
+      .populate(instructorDetails)
       .populate("category")
       .populate("ratingAndReviews")
       .populate({
         path: "courseContent",
-        populate: {
-          path: "subSection",
-          select: "-videoUrl",
-        },
-      })
-      .exec();
+        populate: { path: "subSection", select: "-videoUrl" },
+      });
 
     if (!courseDetails) {
-      return res.status(400).json({
-        success: false,
-        message: `Could not find course with id: ${courseId}`,
-      });
+      return res.status(404).json({ success: false, message: "Course not found" });
     }
-
-    // if (courseDetails.status === "Draft") {
-    //   return res.status(403).json({
-    //     success: false,
-    //     message: `Accessing a draft course is forbidden`,
-    //   });
-    // }
-
-    let totalDurationInSeconds = 0;
-    courseDetails.courseContent.forEach((content) => {
-      content.subSection.forEach((subSection) => {
-        const timeDurationInSeconds = parseInt(subSection.timeDuration);
-        totalDurationInSeconds += timeDurationInSeconds;
-      });
-    });
-
-    const totalDuration = convertSecondsToDuration(totalDurationInSeconds);
 
     return res.status(200).json({
       success: true,
-      data: {
-        courseDetails,
-        totalDuration,
-      },
+      data: { courseDetails, totalDuration: getCourseDuration(courseDetails) },
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+    console.error("Could not load public course details:", error.message);
+    return res.status(500).json({ success: false, message: "Could not load course details" });
   }
 };
+
 exports.getFullCourseDetails = async (req, res) => {
   try {
-    const { courseId } = req.body;
-    const userId = req.user.id;
-    const courseDetails = await Course.findOne({
-      _id: courseId,
-    })
-      .populate({
-        path: "instructor",
-        populate: {
-          path: "additionalDetails",
-        },
-      })
+    const { courseId } = req.body || {};
+    const { id: userId, accountType } = req.user;
+    if (!mongoose.isObjectIdOrHexString(courseId)) {
+      return res.status(400).json({ success: false, message: "Invalid course ID" });
+    }
+
+    let access;
+    if (accountType === "Instructor") {
+      access = { instructor: userId };
+    } else if (accountType === "Student") {
+      access = { status: "Published", studentsEnrolled: userId };
+    } else {
+      return res.status(403).json({ success: false, message: "Course access denied" });
+    }
+
+    const courseDetails = await Course.findOne({ _id: courseId, ...access })
+      .populate(instructorDetails)
       .populate("category")
       .populate("ratingAndReviews")
       .populate({
         path: "courseContent",
-        populate: {
-          path: "subSection",
-        },
-      })
-      .exec();
-
-    let courseProgressCount = await CourseProgress.findOne({
-      courseID: courseId,
-      userId: userId,
-    });
-
-    console.log("courseProgressCount : ", courseProgressCount);
+        populate: { path: "subSection" },
+      });
 
     if (!courseDetails) {
-      return res.status(400).json({
-        success: false,
-        message: `Could not find course with id: ${courseId}`,
-      });
+      return res.status(404).json({ success: false, message: "Course not found or unavailable" });
     }
 
-    // if (courseDetails.status === "Draft") {
-    //   return res.status(403).json({
-    //     success: false,
-    //     message: `Accessing a draft course is forbidden`,
-    //   });
-    // }
-
-    let totalDurationInSeconds = 0;
-    courseDetails.courseContent.forEach((content) => {
-      content.subSection.forEach((subSection) => {
-        const timeDurationInSeconds = parseInt(subSection.timeDuration);
-        totalDurationInSeconds += timeDurationInSeconds;
-      });
-    });
-
-    const totalDuration = convertSecondsToDuration(totalDurationInSeconds);
+    const progress = accountType === "Student"
+      ? await CourseProgress.findOne({ courseID: courseId, userId }).select("completedVideos")
+      : null;
 
     return res.status(200).json({
       success: true,
       data: {
         courseDetails,
-        totalDuration,
-        completedVideos: courseProgressCount?.completedVideos
-          ? courseProgressCount?.completedVideos
-          : [],
+        totalDuration: getCourseDuration(courseDetails),
+        completedVideos: progress?.completedVideos ?? [],
       },
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+    console.error("Could not load full course details:", error.message);
+    return res.status(500).json({ success: false, message: "Could not load course details" });
   }
 };
 
@@ -369,12 +331,10 @@ exports.getInstructorCourses = async (req, res) => {
   try {
     // Get the instructor ID from the authenticated user or request body
     const instructorId = req.user.id;
-    console.log("instrcutor id :",instructorId)
     // Find all courses belonging to the instructor
     const instructorCourses = await Course.find({
       instructor: instructorId,
     }).sort({ createdAt: -1 });
-    console.log("Instructor courses : ",instructorCourses)
     // Return the instructor's courses
     res.status(200).json({
       success: true,
@@ -391,15 +351,9 @@ exports.getInstructorCourses = async (req, res) => {
 };
 // Delete the Course
 exports.deleteCourse = async (req, res) => {
-  console.log("Entered Backend of delete course")
   try {
-    const { courseId } = req.body;
-
-    // Find the course
-    const course = await Course.findById(courseId);
-    if (!course) {
-      return res.status(404).json({ message: "Course not found" });
-    }
+    const course = req.ownedCourse;
+    const courseId = course._id;
 
     // Unenroll students from the course
     const studentsEnrolled = course.studentsEnrolled;

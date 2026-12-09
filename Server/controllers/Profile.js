@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const Course = require("../models/Course");
 const CourseProgress = require("../models/CourseProgress");
 const Profile = require("../models/Profile");
@@ -10,7 +11,7 @@ exports.updateProfile = async (req, res) => {
     const { dateOfBirth = "", about = "", contactNumber } = req.body;
     const id = req.user.id;
 
-    const userDetails = await User.findById(id);
+    const userDetails = await User.findById(id).select("-password -token -resetPasswordExpires");
     const profileId = userDetails.additionalDetails;
     const profileDetails = await Profile.findById(profileId);
 
@@ -31,33 +32,33 @@ exports.updateProfile = async (req, res) => {
     });
   }
 };
-// delete Account
 exports.deleteAccount = async (req, res) => {
   try {
-    const id = req.user.id;
+    const userId = req.user.id;
+    const deleted = await mongoose.connection.transaction(async (session) => {
+      const user = await User.findByIdAndDelete(userId).session(session);
+      if (!user) return false;
 
-    const userDetails = await User.findById({ _id: id });
-    if (!userDetails) {
-      return res.status(400).json({
-        success: false,
-        message: "User Not Found",
-      });
+      await Course.updateMany(
+        { studentsEnrolled: userId },
+        { $pull: { studentsEnrolled: userId } },
+        { session }
+      );
+      await CourseProgress.deleteMany({ userId }).session(session);
+      if (user.additionalDetails) {
+        await Profile.findByIdAndDelete(user.additionalDetails).session(session);
+      }
+      return true;
+    });
+
+    if (!deleted) {
+      return res.status(404).json({ success: false, message: "User not found" });
     }
-    await Profile.findByIdAndDelete({ _id: userDetails.additionalDetails });
-
-    // TOdO HW: unenroll user from  all enrolled courses
-
-    await User.findByIdAndDelete({ _id: id });
-
-    return res.status(200).json({
-      success: true,
-      message: "User Deleted Successfully",
-    });
+    res.clearCookie("token");
+    return res.json({ success: true, message: "User deleted successfully" });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      error: error.message,
-    });
+    console.error("Could not delete account:", error.message);
+    return res.status(500).json({ success: false, message: "Could not delete account" });
   }
 };
 exports.getAllUserDetails = async (req, res) => {
@@ -65,6 +66,7 @@ exports.getAllUserDetails = async (req, res) => {
     const id = req.user.id;
 
     const userDetails = await User.findById(id)
+      .select("-password -token -resetPasswordExpires")
       .populate("additionalDetails")
       .exec();
     return res.status(200).json({
@@ -81,72 +83,54 @@ exports.getAllUserDetails = async (req, res) => {
 };
 exports.getEnrolledCourses = async (req, res) => {
   try {
-    console.log("Enrolled courses");
     const userId = req.user.id;
     const userDetails = await User.findOne({
       _id: userId,
     })
       .populate({
         path: "courses",
+        match: { status: "Published", studentsEnrolled: userId },
         populate: {
           path: "courseContent",
           populate: {
             path: "subSection",
+            select: "_id timeDuration",
           },
         },
       })
       .exec();
 
-    console.log(typeof(userDetails))
-    // console.log("User details 1:",userDetails)
-    let uDetails = userDetails;
-    uDetails = uDetails.toObject()
-    // userDetails = userDetails.toObject();
-    // console.log("User details 2:", uDetails);
-
-    var SubsectionLength = 0;
-    for (var i = 0; i < uDetails.courses.length; i++) {
-      let totalDurationInSeconds = 0;
-      SubsectionLength = 0;
-      for (var j = 0; j < uDetails.courses[i].courseContent.length; j++) {
-        totalDurationInSeconds += uDetails.courses[i].courseContent[
-          j
-        ].subSection.reduce(
-          (acc, curr) => acc + parseInt(curr.timeDuration),
-          0
-        );
-        uDetails.courses[i].totalDuration = convertSecondsToDuration(
-          totalDurationInSeconds
-        );
-        SubsectionLength +=
-          uDetails.courses[i].courseContent[j].subSection.length;
-      }
-      let courseProgressCount = await CourseProgress.findOne({
-        courseID: uDetails.courses[i]._id,
-        userId: userId,
-      });
-      courseProgressCount = courseProgressCount?.completedVideos.length;
-      if (SubsectionLength === 0) {
-        uDetails.courses[i].progressPercentage = 100;
-      } else {
-        // To make it up to 2 decimal point
-        const multiplier = Math.pow(10, 2);
-        uDetails.courses[i].progressPercentage =
-          Math.round(
-            (courseProgressCount / SubsectionLength) * 100 * multiplier
-          ) / multiplier;
-      }
-    }
     if (!userDetails) {
-      return res.status(400).json({
-        success: false,
-        message: `Could not find user with id: ${userDetails}`,
-      });
+      return res.status(404).json({ success: false, message: "User not found" });
     }
-    return res.status(200).json({
-      success: true,
-      data: uDetails.courses,
-    });
+    const { courses } = userDetails.toObject();
+    const progressRecords = await CourseProgress.find({
+      courseID: { $in: courses.map((course) => course._id) },
+      userId,
+    }).select("courseID completedVideos").lean();
+
+    const completedByCourse = new Map();
+    for (const { courseID, completedVideos } of progressRecords) {
+      const courseKey = String(courseID);
+      const completed = completedByCourse.get(courseKey) ?? new Set();
+      for (const lectureId of completedVideos ?? []) completed.add(String(lectureId));
+      completedByCourse.set(courseKey, completed);
+    }
+
+    for (const course of courses) {
+      const lectures = course.courseContent.flatMap((section) => section.subSection);
+      const seconds = lectures.reduce((sum, lecture) => sum + (parseInt(lecture.timeDuration, 10) || 0), 0);
+      const completed = completedByCourse.get(String(course._id));
+      const lectureIds = new Set(lectures.map((lecture) => String(lecture._id)));
+      const completedCount = [...lectureIds].filter((id) => completed?.has(id)).length;
+
+      course.totalDuration = convertSecondsToDuration(seconds);
+      course.progressPercentage = lectureIds.size
+        ? Math.round((completedCount / lectureIds.size) * 10_000) / 100
+        : 0;
+    }
+
+    return res.status(200).json({ success: true, data: courses });
   } catch (error) {
     return res.status(500).json({
       success: false,
@@ -164,11 +148,10 @@ exports.updateDisplayPicture = async (req, res) => {
       1000,
       1000
     );
-    console.log(image);
     const updatedProfile = await User.findByIdAndUpdate(
       { _id: userId },
       { image: image.secure_url },
-      { new: true }
+      { returnDocument: "after" }
     );
     res.send({
       success: true,
@@ -186,7 +169,6 @@ exports.updateDisplayPicture = async (req, res) => {
 
 exports.instructorDashboard = async (req, res) => {
   try {
-    console.log("here")
     const courseDetails = await Course.find({ instructor: req.user.id });
 
     const courseData = courseDetails.map((course) => {

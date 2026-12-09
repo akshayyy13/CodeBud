@@ -14,30 +14,45 @@ import CourseReviewModal from "../components/core/ViewCourse/CourseReviewModal";
 
 const ViewCourse = () => {
   const [reviewModal, setReviewModal] = useState(false);
+  const [request, setRequest] = useState(null);
   const { courseId } = useParams();
   const { token } = useSelector((state) => state.auth);
   const dispatch = useDispatch();
 
-  const setCourseSpecificDetails = async () => {
-    const courseData = await getFullDetailsOfCourse(courseId, token);
-
-    dispatch(setCourseSectionData(courseData.courseDetails.courseContent));
-    dispatch(setEntireCourseData(courseData.courseDetails));
-    dispatch(setCompletedLectures(courseData.completedVideos));
-
-    let lectures = 0;
-    courseData?.courseDetails?.courseContent?.forEach((sec) => {
-      lectures += sec.subSection.length;
-    });
-
-    dispatch(setTotalNoOfLectures(lectures));
-  };
-
   useEffect(() => {
-    if (courseId && token) {
-      setCourseSpecificDetails();
+    if (!courseId || !token) return;
+
+    let active = true;
+    setReviewModal(false);
+
+    async function loadCourse() {
+      const result = await getFullDetailsOfCourse(courseId, token);
+      if (!active) return;
+
+      const course = result?.courseDetails;
+      if (course) {
+        dispatch(setCourseSectionData(course.courseContent));
+        dispatch(setEntireCourseData(course));
+        dispatch(setCompletedLectures(result.completedVideos));
+        dispatch(setTotalNoOfLectures(
+          course.courseContent.reduce((total, section) => total + section.subSection.length, 0),
+        ));
+      }
+      setRequest({ courseId, token, error: course ? null : result?.message || "Course unavailable" });
     }
+
+    loadCourse();
+    return () => {
+      active = false;
+    };
   }, [courseId, token, dispatch]);
+
+  if (request?.courseId !== courseId || request?.token !== token) {
+    return <p className="p-6">Loading course…</p>;
+  }
+  if (request.error) {
+    return <p className="p-6" role="alert">{request.error}</p>;
+  }
 
   return (
     <>

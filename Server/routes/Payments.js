@@ -1,15 +1,10 @@
-// Import the required modules
-const express = require("express")
-const router = express.Router()
+const express = require("express");
+const { auth, isStudent } = require("../middlewares/auth");
+const { capturePayment, verifyPayment } = require("../controllers/Payments");
 
-
-const { auth, isStudent,} = require("../middlewares/auth")
-const { capturePayment, verifyPayment, sendPaymentSuccessEmail } = require("../controllers/Payments")
-// router.post("/sendotp", sendotp);
-
+const router = express.Router();
 
 router.post("/capturePayment", auth, isStudent, capturePayment);
-router.post("/verifyPayment",auth, isStudent, verifyPayment)
-router.post("/sendPaymentSuccessEmail", auth, isStudent, sendPaymentSuccessEmail);
+router.post("/verifyPayment", auth, isStudent, verifyPayment);
 
-module.exports = router
+module.exports = router;

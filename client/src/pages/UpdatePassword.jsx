@@ -25,15 +25,12 @@ const UpdatePassword = () => {
   };
   const { password, confirmPassword } = formData;
 
-  const submitHandler = (e) => {
-    e.preventDefault();
+  const submitHandler = async (event) => {
+    event.preventDefault();
     const token = location.pathname.split("/").at(-1);
-    dispatch(resetPassword(password, confirmPassword, token, location));
-    setFormData({
-      password: "",
-      confirmPassword: "",
-    });
-    navigate("/login");
+    if (await dispatch(resetPassword(password, confirmPassword, token))) {
+      navigate("/login", { replace: true });
+    }
   };
   return (
     <div className="">

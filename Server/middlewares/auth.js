@@ -1,102 +1,49 @@
 const jwt = require("jsonwebtoken");
-require("dotenv").config();
+const mongoose = require("mongoose");
+const User = require("../models/User");
 
-
-//auth
 exports.auth = async (req, res, next) => {
+  const authorization = req.get("Authorization");
+  const token = authorization
+    ? /^Bearer\s+(\S+)$/i.exec(authorization)?.[1]
+    : req.cookies?.token || req.body?.token;
+
+  if (typeof token !== "string" || !token) {
+    return res.status(401).json({ success: false, message: "A valid authentication token is required" });
+  }
+
+  let claims;
   try {
-    console.log("BEFORE ToKEN EXTRACTION");
-    //extract token
-    const token =
-      req.cookies.token ||
-      req.body.token ||
-      req.header("Authorization").replace("Bearer ", "");
-    console.log("AFTER ToKEN EXTRACTION");
+    claims = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"] });
+  } catch {
+    return res.status(401).json({ success: false, message: "Authentication token is invalid or expired" });
+  }
+  if (!mongoose.isObjectIdOrHexString(claims?.id)) {
+    return res.status(401).json({ success: false, message: "Authentication token is invalid" });
+  }
 
-    //if token missing, then return response
-    if (!token) {
-
-      return res.status(401).json({
-        success: false,
-        message: "TOken is missing",
-      });
+  try {
+    const user = await User.findById(claims.id).select("email accountType active").lean();
+    if (!user || user.active === false) {
+      return res.status(401).json({ success: false, message: "Account is unavailable" });
     }
-
-
-    //verify the token
-    try {
-      const decode = jwt.verify(token, process.env.JWT_SECRET);
-      console.log(decode);
-      req.user = decode;
-    } catch (err) {
-      //verification - issue
-      return res.status(401).json({
-        success: false,
-        message: "token is invalid",
-      });
-    }
-    console.log("TOken Verified");
-    next();
+    req.user = { id: String(user._id), email: user.email, accountType: user.accountType };
+    return next();
   } catch (error) {
-
-    return res.status(401).json({
-      success: false,
-      message: "Something went wrong while validating the token",
-    });
+    console.error("Could not verify account:", error.message);
+    return res.status(500).json({ success: false, message: "Could not verify account" });
   }
 };
 
-//isStudent
-exports.isStudent = async (req, res, next) => {
-  try {
-    if (req.user.accountType !== "Student") {
-      return res.status(401).json({
-        success: false,
-        message: "This is a protected route for Students only",
-      });
+function requireRole(accountType) {
+  return (req, res, next) => {
+    if (req.user?.accountType !== accountType) {
+      return res.status(403).json({ success: false, message: `This route requires the ${accountType} role` });
     }
-    next();
-  } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "User role cannot be verified, please try again",
-    });
-  }
-};
+    return next();
+  };
+}
 
-//isInstructor
-exports.isInstructor = async (req, res, next) => {
-  try {
-    if (req.user.accountType !== "Instructor") {
-      return res.status(401).json({
-        success: false,
-        message: "This is a protected route for Instructor only",
-      });
-    }
-    next();
-  } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "User role cannot be verified, please try again",
-    });
-  }
-};
-
-//isAdmin
-exports.isAdmin = async (req, res, next) => {
-  try {
-    console.log("Printing AccountType ", req.user.accountType);
-    if (req.user.accountType !== "Admin") {
-      return res.status(401).json({
-        success: false,
-        message: "This is a protected route for Admin only",
-      });
-    }
-    next();
-  } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: "User role cannot be verified, please try again",
-    });
-  }
-};
+exports.isStudent = requireRole("Student");
+exports.isInstructor = requireRole("Instructor");
+exports.isAdmin = requireRole("Admin");

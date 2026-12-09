@@ -1,5 +1,8 @@
 const dotenv = require("dotenv");
-dotenv.config();
+const path = require("path");
+
+dotenv.config({ path: path.resolve(__dirname, "../.env") });
+dotenv.config({ path: path.resolve(__dirname, ".env") });
 const express = require('express')
 
 const app = express();
@@ -10,6 +13,7 @@ const paymentsRoutes = require("./routes/Payments")
 const courseRoutes = require("./routes/Course")
 const contactUsRoute = require("./routes/Contact");
 const database = require("./config/database")
+const { getClientUrl } = require("./config/clientUrl");
 
 const cors =require("cors") //!Search about cors
 const {cloudinaryConnect} = require("./config/cloudinary")
@@ -20,17 +24,13 @@ const cookieParser = require('cookie-parser');
 
 const PORT = process.env.PORT || 4000
 
-database.connect();
-
 app.use(express.json())
 app.use(cookieParser())
-app.use(cors({
-    // origin:"https://codebud-frontend-nqkc3iy01-akshays-projects-9be52a00.vercel.app/",
-    origin:"*",
-    // Access-Control-Allow-Origin: *,
-    credentials:true,
-
-}))
+const allowedOrigins = [getClientUrl()];
+if (process.env.NODE_ENV !== "production") {
+    allowedOrigins.push("http://localhost:3000", "http://127.0.0.1:3000");
+}
+app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(
     fileUpload({
         useTempFiles:true,
@@ -52,6 +52,13 @@ app.get("/",(req,res)=>{
     })
 })
 
-app.listen(PORT,()=>{
-    console.log(`App is running at ${PORT}`)
-})
+database.connect()
+    .then(() => {
+        app.listen(PORT, () => {
+            console.log(`App is running at ${PORT}`)
+        })
+    })
+    .catch((error) => {
+        console.error("Database connection failed; server was not started.", error.message)
+        process.exit(1)
+    })

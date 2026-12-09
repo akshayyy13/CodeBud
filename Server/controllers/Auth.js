@@ -2,113 +2,88 @@ const bcrypt = require("bcryptjs");
 const User = require("../models/User");
 const OTP = require("../models/OTP");
 const jwt = require("jsonwebtoken");
-const otpGenerator = require("otp-generator");
+const { randomInt } = require("node:crypto");
+const mongoose = require("mongoose");
 const mailSender = require("../utils/mailSender");
 const { passwordUpdated } = require("../mail/templates/passwordUpdate");
 const Profile = require("../models/Profile");
 require("dotenv").config();
 
-// Signup Controller for Registering USers
+const otpLifetimeMs = 5 * 60 * 1000;
+
+function validEmail(email) {
+  return typeof email === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+}
 
 exports.signup = async (req, res) => {
   try {
-    // Destructure fields from the request body
-    const {
-      firstName,
-      lastName,
-      email,
-      password,
-      confirmPassword,
-      accountType,
-      contactNumber,
-      otp,
-    } = req.body;
-    // Check if All Details are there or not
+    const { firstName, lastName, email, password, confirmPassword, accountType, otp } = req.body || {};
     if (
-      !firstName ||
-      !lastName ||
-      !email ||
-      !password ||
-      !confirmPassword ||
-      !otp
+      typeof firstName !== "string" || !firstName.trim() ||
+      typeof lastName !== "string" || !lastName.trim() ||
+      !validEmail(email) ||
+      typeof password !== "string" || !password.length || Buffer.byteLength(password) > 72 ||
+      password !== confirmPassword ||
+      !["Student", "Instructor"].includes(accountType) ||
+      typeof otp !== "string" || !/^\d{6}$/.test(otp)
     ) {
-      return res.status(403).send({
-        success: false,
-        message: "All Fields are required",
-      });
-    }
-    // Check if password and confirm password match
-    if (password !== confirmPassword) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "Password and Confirm Password do not match. Please try again.",
-      });
+      return res.status(400).json({ success: false, message: "Check your signup details and verification code" });
     }
 
-    // Check if user already exists
-    const existingUser = await User.findOne({ email });
-    if (existingUser) {
-      return res.status(400).json({
-        success: false,
-        message: "User already exists. Please sign in to continue.",
-      });
-    }
-
-    // Find the most recent OTP for the email
-    const response = await OTP.find({ email }).sort({ createdAt: -1 }).limit(1);
-    console.log(response);
-    if (response.length === 0) {
-      // OTP not found for the email
-      return res.status(400).json({
-        success: false,
-        message: "The OTP is not valid",
-      });
-    } else if (otp !== response[0].otp) {
-      // Invalid OTP
-      return res.status(400).json({
-        success: false,
-        message: "The OTP is not valid",
-      });
-    }
-
-    // Hash the password
+    const address = email.trim();
+    await User.init();
     const hashedPassword = await bcrypt.hash(password, 10);
+    const result = await mongoose.connection.transaction(async (session) => {
+      if (await User.exists({ email: address }).session(session)) {
+        return { status: 409, message: "User already exists. Please sign in to continue." };
+      }
 
-    // Create the user
-    let approved = "";
-    approved === "Instructor" ? (approved = false) : (approved = true);
+      const latestOtp = await OTP.findOne({ email: address })
+        .sort({ createdAt: -1, _id: -1 })
+        .session(session);
+      if (!latestOtp || latestOtp.otp !== otp || Date.now() - latestOtp.createdAt >= otpLifetimeMs) {
+        return { status: 400, message: "The OTP is invalid or expired" };
+      }
+      await OTP.deleteMany({ email: address }).session(session);
 
-    // Create the Additional Profile For User
-    const profileDetails = await Profile.create({
-      gender: null,
-      dateOfBirth: null,
-      about: null,
-      contactNumber: null,
+      const [profile] = await Profile.create([{
+        gender: null, dateOfBirth: null, about: null, contactNumber: null,
+      }], { session });
+      const [user] = await User.create([{
+        firstName,
+        lastName,
+        email: address,
+        password: hashedPassword,
+        accountType,
+        approved: accountType !== "Instructor",
+        additionalDetails: profile._id,
+        image: `https://api.dicebear.com/5.x/initials/svg?seed=${encodeURIComponent(firstName + " " + lastName)}`,
+      }], { session });
+      return {
+        status: 200,
+        message: "User registered successfully",
+        user: {
+          _id: user._id,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          email: user.email,
+          accountType: user.accountType,
+          approved: user.approved,
+        },
+      };
     });
-    const user = await User.create({
-      firstName,
-      lastName,
-      email,
-      contactNumber,
-      password: hashedPassword,
-      accountType: accountType,
-      approved: approved,
-      additionalDetails: profileDetails._id,
-      image: `https://api.dicebear.com/5.x/initials/svg?seed=${firstName} ${lastName}`,
-    });
 
-    return res.status(200).json({
-      success: true,
-      user,
-      message: "User registered successfully",
+    return res.status(result.status).json({
+      success: result.status === 200,
+      message: result.message,
+      user: result.user,
     });
   } catch (error) {
-    console.error(error);
-    return res.status(500).json({
-      success: false,
-      message: "User cannot be registered. Please try again.",
-    });
+    if (error.code === 11000 && error.keyPattern?.email) {
+      return res.status(409).json({ success: false, message: "User already exists. Please sign in to continue." });
+    }
+    console.error("Could not register user:", error.message);
+    return res.status(500).json({ success: false, message: "User cannot be registered. Please try again." });
   }
 };
 
@@ -116,10 +91,10 @@ exports.signup = async (req, res) => {
 exports.login = async (req, res) => {
   try {
     // Get email and password from request body
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
 
     // Check if email or password is missing
-    if (!email || !password) {
+    if (!validEmail(email) || typeof password !== "string" || !password.length) {
       // Return 400 Bad Request status code with error message
       return res.status(400).json({
         success: false,
@@ -128,10 +103,10 @@ exports.login = async (req, res) => {
     }
 
     // Find user with provided email
-    const user = await User.findOne({ email }).populate("additionalDetails");
+    const user = await User.findOne({ email: email.trim() }).select("+password").populate("additionalDetails");
 
     // If user not found with provided email
-    if (!user) {
+    if (!user || user.active === false) {
       // Return 401 Unauthorized status code with error message
       return res.status(401).json({
         success: false,
@@ -149,13 +124,15 @@ exports.login = async (req, res) => {
         }
       );
 
-      // Save token to user document in database
-      user.token = token;
+      user.token = undefined;
+      user.resetPasswordExpires = undefined;
       user.password = undefined;
       // Set cookie for token and return success response
       const options = {
         expires: new Date(Date.now() + 3 * 24 * 60 * 60 * 1000),
         httpOnly: true,
+        secure: process.env.NODE_ENV === "production",
+        sameSite: "lax",
       };
       res.cookie("token", token, options).status(200).json({
         success: true,
@@ -170,131 +147,68 @@ exports.login = async (req, res) => {
       });
     }
   } catch (error) {
-    console.error(error);
-    // Return 500 Internal Server Error status code with error message
+    console.error("Could not sign in:", error.message);
     return res.status(500).json({
       success: false,
       message: `Login Failure Please Try Again`,
     });
   }
 };
-// Send OTP For Email Verification
 exports.sendotp = async (req, res) => {
   try {
-    const { email } = req.body;
-
-    // Check if user is already present
-    // Find user with provided email
-    const checkUserPresent = await User.findOne({ email });
-    // to be used in case of signup
-
-    // If user found with provided email
-    if (checkUserPresent) {
-      // Return 401 Unauthorized status code with error message
-      return res.status(401).json({
-        success: false,
-        message: `User is Already Registered`,
-      });
+    const email = req.body?.email;
+    if (!validEmail(email)) {
+      return res.status(400).json({ success: false, message: "Enter a valid email address" });
+    }
+    const address = email.trim();
+    if (await User.exists({ email: address })) {
+      return res.status(409).json({ success: false, message: "User is already registered" });
     }
 
-    var otp = otpGenerator.generate(6, {
-      upperCaseAlphabets: false,
-      lowerCaseAlphabets: false,
-      specialChars: false,
-    });
-    const result = await OTP.findOne({ otp: otp });
-    console.log("Result is Generate OTP Func");
-    console.log("OTP", otp);
-    console.log("Result", result);
-    while (result) {
-      otp = otpGenerator.generate(6, {
-        upperCaseAlphabets: false,
-      });
-    }
-    const otpPayload = { email, otp };
-    const otpBody = await OTP.create(otpPayload);
-    console.log("OTP Body", otpBody);
-    res.status(200).json({
-      success: true,
-      message: `OTP Sent Successfully`,
-      otp,
-    });
+    const otp = String(randomInt(1_000_000)).padStart(6, "0");
+    await OTP.create({ email: address, otp });
+    return res.json({ success: true, message: "OTP sent successfully" });
   } catch (error) {
-    console.log(error.message);
-    return res.status(500).json({ success: false, error: error.message });
+    console.error("Could not send signup OTP:", error.message);
+    return res.status(503).json({ success: false, message: "Could not send OTP. Try again later." });
   }
 };
 
-// Controller for Changing Password
 exports.changePassword = async (req, res) => {
   try {
-    // Get user data from req.user
-    const userDetails = await User.findById(req.user.id);
-    console.log("Password matching :",req.body)
-    // Get old password, new password, and confirm new password from req.body
-    const { oldPassword, newPassword } = req.body;
-
-    // Validate old password
-    const isPasswordMatch = await bcrypt.compare(
-      oldPassword,
-      userDetails.password
-    );
-    if (!isPasswordMatch) {
-      // If old password does not match, return a 401 (Unauthorized) error
-      return res
-        .status(401)
-        .json({ success: false, message: "The password is incorrect" });
+    const { oldPassword, newPassword, confirmNewPassword } = req.body || {};
+    if (
+      typeof oldPassword !== "string" ||
+      typeof newPassword !== "string" || !newPassword.length ||
+      Buffer.byteLength(newPassword) > 72 ||
+      (confirmNewPassword !== undefined && newPassword !== confirmNewPassword)
+    ) {
+      return res.status(400).json({ success: false, message: "Enter a valid current and new password" });
     }
 
-    // Match new password and confirm new password
-    // if (newPassword !== confirmNewPassword) {
-    //   // If new password and confirm new password do not match, return a 400 (Bad Request) error
-    //   return res.status(400).json({
-    //     success: false,
-    //     message: "The password and confirm password does not match",
-    //   });
-    // }
+    const user = await User.findById(req.user.id).select("+password");
+    if (!user || !(await bcrypt.compare(oldPassword, user.password))) {
+      return res.status(401).json({ success: false, message: "The password is incorrect" });
+    }
 
-    // Update password
-    const encryptedPassword = await bcrypt.hash(newPassword, 10);
-    const updatedUserDetails = await User.findByIdAndUpdate(
-      req.user.id,
-      { password: encryptedPassword },
-      { new: true }
+    const password = await bcrypt.hash(newPassword, 10);
+    const updated = await User.updateOne(
+      { _id: user.id, password: user.password },
+      { $set: { password }, $unset: { token: 1, resetPasswordExpires: 1, resetPasswordTokenHash: 1 } }
     );
+    if (!updated.matchedCount) {
+      return res.status(409).json({ success: false, message: "Password changed. Please try again." });
+    }
 
-    // Send notification email
     try {
-      const emailResponse = await mailSender(
-        updatedUserDetails.email,
-        `Password updated successfully for ${updatedUserDetails.firstName} ${updatedUserDetails.lastName}`,
-        passwordUpdated(
-          updatedUserDetails.email,
-          `${updatedUserDetails.firstName}`
-        )
-      );
-      console.log("Email sent successfully:", emailResponse.response);
+      await mailSender(user.email, "Password updated", passwordUpdated(user.email, user.firstName));
     } catch (error) {
-      // If there's an error sending the email, log the error and return a 500 (Internal Server Error) error
-      console.error("Error occurred while sending email:", error);
-      return res.status(500).json({
-        success: false,
-        message: "Error occurred while sending email",
-        error: error.message,
-      });
+      console.error("Could not notify user of password change:", error.message);
     }
 
-    // Return success response
-    return res
-      .status(200)
-      .json({ success: true, message: "Password updated successfully" });
+    return res.json({ success: true, message: "Password updated successfully" });
   } catch (error) {
-    // If there's an error updating the password, log the error and return a 500 (Internal Server Error) error
-    console.error("Error occurred while updating password:", error);
-    return res.status(500).json({
-      success: false,
-      message: "Error occurred while updating password",
-      error: error.message,
-    });
+    console.error("Could not update password:", error.message);
+    return res.status(500).json({ success: false, message: "Could not update password" });
   }
 };

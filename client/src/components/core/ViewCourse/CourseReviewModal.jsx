@@ -28,17 +28,15 @@ const CourseReviewModal = ({ setReviewModal }) => {
   };
 
   const onSubmit = async (data) => {
-    await createRating(
+    const success = await createRating(
       {
         courseId: courseEntireData._id,
         rating: data.courseRating,
         review: data.courseExperience,
-        userId: user._id,
       },
       token,
-      user,
     );
-    setReviewModal(false);
+    if (success) setReviewModal(false);
   };
 
   return (

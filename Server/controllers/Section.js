@@ -14,21 +14,24 @@ exports.createSection = async (req, res) => {
     const newSection = await Section.create({
       sectionName,
     });
-    const updatedCourseDetails = await Course.findByIdAndUpdate(
-      courseId,
+    const updatedCourseDetails = await Course.findOneAndUpdate(
+      { _id: courseId, instructor: req.user.id },
       {
         $push: {
           courseContent: newSection._id,
         },
       },
-      { new: true }
+      { returnDocument: "after" }
     )
       .populate({
         path: "courseContent",
         populate: { path: "subSection" },
       })
       .exec();
-    console.log("Course Details :", updatedCourseDetails);
+    if (!updatedCourseDetails) {
+      await Section.findByIdAndDelete(newSection._id);
+      return res.status(404).json({ success: false, message: "Course not found" });
+    }
 
     return res.status(200).json({
       success: true,
@@ -49,8 +52,11 @@ exports.updateSection = async (req, res) => {
     const section = await Section.findByIdAndUpdate(
       sectionId,
       { sectionName },
-      { new: true }
+      { returnDocument: "after" }
     );
+    if (!section) {
+      return res.status(404).json({ success: false, message: "Section not found" });
+    }
 
     const course = await Course.findById(courseId)
       .populate({
@@ -77,21 +83,22 @@ exports.updateSection = async (req, res) => {
 
 
 exports.deleteSection = async (req, res) => {
-  console.log("Inside delete section backend")
   try {
     const { sectionId, courseId } = req.body;
-    await Course.findByIdAndUpdate(courseId, {
-      $pull: {
-        courseContent: sectionId,
-      },
-    });
     const section = await Section.findById(sectionId);
-    console.log(sectionId, courseId);
     if (!section) {
       return res.status(404).json({
         success: false,
         message: "Section not Found",
       });
+    }
+
+    const courseWithSection = await Course.findOneAndUpdate(
+      { _id: courseId, instructor: req.user.id, courseContent: sectionId },
+      { $pull: { courseContent: sectionId } }
+    );
+    if (!courseWithSection) {
+      return res.status(404).json({ success: false, message: "Section not found" });
     }
 
     //delete sub section

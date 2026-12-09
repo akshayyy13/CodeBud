@@ -1,4 +1,5 @@
-const BASE_URL = process.env.REACT_APP_BASE_URL;
+const BASE_URL =
+  import.meta.env.REACT_APP_BASE_URL || "http://localhost:5001/api/v1";
 
 // AUTH ENDPOINTS
 export const endpoints = {
@@ -20,7 +21,6 @@ export const profileEndpoints = {
 export const studentEndpoints = {
   COURSE_PAYMENT_API: BASE_URL + "/payment/capturePayment",
   COURSE_VERIFY_API: BASE_URL + "/payment/verifyPayment",
-  SEND_PAYMENT_SUCCESS_EMAIL_API: BASE_URL + "/payment/sendPaymentSuccessEmail",
 };
 
 // COURSE ENDPOINTS

@@ -13,23 +13,33 @@ export default function EditCourse() {
   const dispatch = useDispatch()
   const { courseId } = useParams()
   const { course } = useSelector((state) => state.course)
-  const [loading, setLoading] = useState(false)
+  const [request, setRequest] = useState(null)
   const { token } = useSelector((state) => state.auth)
 
   useEffect(() => {
-    ;(async () => {
-      setLoading(true)
+    let active = true
+
+    async function loadCourse() {
       const result = await getFullDetailsOfCourse(courseId, token)
+      if (!active) return
       if (result?.courseDetails) {
         dispatch(setEditCourse(true))
-        dispatch(setCourse(result?.courseDetails))
+        dispatch(setCourse(result.courseDetails))
       }
-      setLoading(false)
-    })()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+      setRequest({
+        courseId,
+        token,
+        error: result?.courseDetails ? null : result?.message || "Course unavailable",
+      })
+    }
 
-  if (loading) {
+    loadCourse()
+    return () => {
+      active = false
+    }
+  }, [courseId, token, dispatch])
+
+  if (request?.courseId !== courseId || request?.token !== token) {
     return (
       <div className="grid flex-1 place-items-center">
         <div className="spinner"></div>
@@ -43,11 +53,11 @@ export default function EditCourse() {
         Edit Course
       </h1>
       <div className="mx-auto max-w-[600px]">
-        {course ? (
+        {!request.error && course?._id === courseId ? (
           <RenderSteps />
         ) : (
           <p className="mt-14 text-center text-3xl font-semibold text-richblack-100">
-            Course not found
+            {request.error || "Course unavailable"}
           </p>
         )}
       </div>

@@ -20,12 +20,14 @@ const userSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+      unique: true,
     },
 
     // Define the password field with type String and required
     password: {
       type: String,
       required: true,
+      select: false,
     },
     // Define the role field with type String and enum values of "Admin", "Student", or "Visitor"
     accountType: {
@@ -54,9 +56,16 @@ const userSchema = new mongoose.Schema(
     ],
     token: {
       type: String,
+      select: false,
+    },
+    resetPasswordTokenHash: {
+      type: String,
+      select: false,
+      index: { sparse: true },
     },
     resetPasswordExpires: {
       type: Date,
+      select: false,
     },
     image: {
       type: String,

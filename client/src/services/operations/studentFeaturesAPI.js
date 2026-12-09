@@ -6,12 +6,8 @@ import { resetCart } from "../../slices/cartSlice";
 import { studentEndpoints } from "../apis";
 
 
-
-const {
-  COURSE_PAYMENT_API,
-  COURSE_VERIFY_API,
-  SEND_PAYMENT_SUCCESS_EMAIL_API,
-} = studentEndpoints;
+const { COURSE_PAYMENT_API, COURSE_VERIFY_API } = studentEndpoints;
+const captureRetryDelays = [1000, 2000, 4000, 8000];
 
 function loadScript(src) {
   return new Promise((resolve) => {
@@ -59,7 +55,6 @@ export async function buyCourse(
     if (!orderResponse.data.success) {
       throw new Error(orderResponse.data.message);
     }
-    console.log("PRINTING orderResponse\n", orderResponse);
 
     //options
     const options = {
@@ -74,69 +69,54 @@ export async function buyCourse(
         name: `${userDetails.firstName}`,
         email: userDetails.email,
       },
-      handler: function (response) {
-        //send successful wala mail
-        // console.log("Response inside",response)
-        sendPaymentSuccessEmail(response, orderResponse.data.message.amount, token);
-        //verifyPayment
-        verifyPayment({ ...response, courses }, token, navigate, dispatch);
-      },
+      handler: (response) => verifyPayment(response, token, navigate, dispatch),
     };
     //miss hogya tha
     const paymentObject = new window.Razorpay(options);
     paymentObject.open();
     paymentObject.on("payment.failed", function (response) {
       toast.error("oops, payment failed");
-      console.log(response.error);
     });
     // navigate("/dashboard/enrolled-courses");
   } catch (error) {
-    console.log("PAYMENT API ERROR.....", error);
     toast.error("Could not make Payment");
-  }
-  toast.dismiss(toastId);
-}
-
-async function sendPaymentSuccessEmail(response, amount, token) {
-  try {
-    // console.log("Sending email ->",response,amount)
-    await apiConnector(
-      "POST",
-      SEND_PAYMENT_SUCCESS_EMAIL_API,
-      {
-        orderId: response.razorpay_order_id,
-        paymentId: response.razorpay_payment_id,
-        amount,
-      },
-      {
-        Authorization: `Bearer ${token}`,
-      }
-    );
-    // console.log("Mail sended")
-  } catch (error) {
-    console.log("Payment Success email error ", error);
+  } finally {
+    toast.dismiss(toastId);
   }
 }
 
 async function verifyPayment(bodyData, token, navigate, dispatch) {
-
   dispatch(setPaymentLoading(true));
   try {
-    // console.log("Verify Api check and bodyData -> ",bodyData)
-    const response = await apiConnector("POST", COURSE_VERIFY_API, bodyData, {
-      Authorization: `Bearer ${token}`,
-    });
-    
-    // console.log("Verify Api checked")
-    if (!response.data.success) throw new Error(response.data.message);
-    toast.success("Payment Successfull")
-    navigate("/dashboard/enrolled-courses")
+    await verifyWithCaptureRetry(bodyData, token);
+    toast.success("Payment successful");
+    navigate("/dashboard/enrolled-courses");
     dispatch(resetCart());
-
   } catch (error) {
-    console.log("Payment Verify Error -> ",error)
-    toast.error("Could not verify payment")
+    const pending = error.response?.data?.code === "PAYMENT_CAPTURE_PENDING";
+    toast.error(pending
+      ? "Payment capture is still pending. Contact support before paying again."
+      : "Could not verify payment");
+  } finally {
+    dispatch(setPaymentLoading(false));
   }
-  toast.dismiss();
-  dispatch(setPaymentLoading(false))
+}
+
+async function verifyWithCaptureRetry(bodyData, token) {
+  for (const delay of [...captureRetryDelays, null]) {
+    try {
+      const response = await apiConnector("POST", COURSE_VERIFY_API, bodyData, {
+        Authorization: `Bearer ${token}`,
+      });
+      if (!response.data.success) {
+        throw new Error(response.data.message);
+      }
+      return;
+    } catch (error) {
+      if (delay === null || error.response?.data?.code !== "PAYMENT_CAPTURE_PENDING") {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
 }

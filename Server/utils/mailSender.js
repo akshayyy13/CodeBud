@@ -1,25 +1,32 @@
-const SibApiV3Sdk = require("sib-api-v3-sdk");
+async function mailSender(email, title, body) {
+  const apiKey = process.env.BREVO_API_KEY;
+  if (!apiKey) {
+    throw new Error("BREVO_API_KEY is missing");
+  }
 
-const client = SibApiV3Sdk.ApiClient.instance;
-client.authentications["api-key"].apiKey = process.env.BREVO_API_KEY;
-
-const mailSender = async (email, title, body) => {
-  try {
-    const apiInstance = new SibApiV3Sdk.TransactionalEmailsApi();
-
-    await apiInstance.sendTransacEmail({
+  const response = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      "api-key": apiKey,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
       sender: {
-        email: "aks333552@gmail.com", // verified sender
+        email: process.env.BREVO_SENDER_EMAIL || "aks333552@gmail.com",
         name: "CodeBud",
       },
       to: [{ email }],
       subject: title,
       htmlContent: body,
-    });
-  } catch (error) {
-    console.error("Email send failed:", error.response?.body || error);
-    throw error;
+    }),
+    signal: AbortSignal.timeout(10000),
+  });
+
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error(`Brevo rejected the email (HTTP ${response.status})`);
   }
-};
+  await response.body?.cancel();
+}
 
 module.exports = mailSender;

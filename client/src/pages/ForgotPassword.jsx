@@ -31,7 +31,7 @@ const ForgotPassword = () => {
           >
             {!emailSent
               ? "Have no fear. We'll email you instructions to reset your password. If you dont have access to your email we can try account recovery"
-              : `We have sent the reset email to ${email}`}
+              : `If there is an account for ${email}, you’ll receive a reset link.`}
           </p>
           <form onSubmit={handleOnSubmit} className=" mt-4 flex flex-col">
             {!emailSent && (
