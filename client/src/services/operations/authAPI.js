@@ -23,11 +23,8 @@ export function sendOtp(email, navigate) {
     try {
       const response = await apiConnector("POST", SENDOTP_API, {
         email,
-        checkUserPresent: true,
       });
-      // console.log("SENDOTP API RESPONSE............", response);
 
-      // console.log(response.data.success);
 
       if (!response.data.success) {
         throw new Error(response.data.message);
@@ -36,8 +33,7 @@ export function sendOtp(email, navigate) {
       toast.success("OTP Sent Successfully");
       navigate("/verify-email");
     } catch (error) {
-      console.log("SENDOTP API ERROR............", error);
-      toast.error("Could Not Send OTP");
+      toast.error(error.response?.data?.message || "Could Not Send OTP");
     }
     dispatch(setLoading(false));
     toast.dismiss(toastId);
@@ -68,7 +64,6 @@ export function signUp(
         otp,
       });
 
-      // console.log("SIGNUP API RESPONSE............", response);
 
       if (!response.data.success) {
         throw new Error(response.data.message);
@@ -76,9 +71,7 @@ export function signUp(
       toast.success("Signup Successful");
       navigate("/login");
     } catch (error) {
-      console.log("SIGNUP API ERROR............", error);
-      toast.error("Signup Failed");
-      navigate("/signup");
+      toast.error(error.response?.data?.message || "Signup Failed");
     }
     dispatch(setLoading(false));
     toast.dismiss(toastId);
@@ -95,7 +88,6 @@ export function login(email, password, navigate) {
         password,
       });
 
-      // console.log("LOGIN API RESPONSE............", response);
 
       if (!response.data.success) {
         throw new Error(response.data.message);
@@ -111,8 +103,7 @@ export function login(email, password, navigate) {
       localStorage.setItem("user", JSON.stringify(response.data.user));
       navigate("/dashboard/my-profile");
     } catch (error) {
-      console.log("LOGIN API ERROR............", error);
-      toast.error("Login Failed");
+      toast.error(error.response?.data?.message || "Login Failed");
     }
     dispatch(setLoading(false));
     toast.dismiss(toastId);
@@ -128,17 +119,15 @@ export function getPasswordResetToken(email, setEmailSent) {
         email,
       });
 
-      // console.log("RESETPASSTOKEN RESPONSE............", response);
 
       if (!response.data.success) {
         throw new Error(response.data.message);
       }
 
-      toast.success("Reset Email Sent");
+      toast.success(response.data.message);
       setEmailSent(true);
     } catch (error) {
-      console.log("RESETPASSTOKEN ERROR............", error);
-      toast.error("Failed To Send Reset Email");
+      toast.error(error.response?.data?.message || "Failed To Send Reset Email");
     }
     toast.dismiss(toastId);
     dispatch(setLoading(false));
@@ -156,21 +145,20 @@ export function resetPassword(password, confirmPassword, token) {
         token,
       });
 
-      // console.log("RESETPASSWORD RESPONSE............", response);
 
       if (!response.data.success) {
         throw new Error(response.data.message);
       }
 
       toast.success("Password Reset Successfully");
-
+      return true;
     } catch (error) {
-      console.log("RESETPASSWORD ERROR............", error);
-      toast.error("Failed To Reset Password");
+      toast.error(error.response?.data?.message || "Failed To Reset Password");
+      return false;
+    } finally {
+      dispatch(setLoading(false));
+      toast.dismiss(toastId);
     }
-    dispatch(setLoading(false));
-    toast.dismiss(toastId);
-
   };
 }
 

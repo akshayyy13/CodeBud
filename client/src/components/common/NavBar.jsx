@@ -19,6 +19,7 @@ function Navbar() {
 
   const [subLinks, setSubLinks] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     (async () => {
@@ -39,9 +40,13 @@ function Navbar() {
     return matchPath({ path: route }, location.pathname);
   };
 
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname]);
+
   return (
     <div
-      className={`flex h-14 items-center justify-center border-b-[1px] border-b-richblack-700 ${
+      className={`relative flex h-14 items-center justify-center border-b-[1px] border-b-richblack-700 ${
         location.pathname !== "/" ? "bg-richblack-800" : ""
       } transition-all duration-200`}
     >
@@ -140,9 +145,108 @@ function Navbar() {
           )}
           {token !== null && <ProfileDropdown />}
         </div>
-        <button className="mr-4 md:hidden">
+        <button
+          type="button"
+          aria-label={mobileMenuOpen ? "Close navigation menu" : "Open navigation menu"}
+          aria-expanded={mobileMenuOpen}
+          onClick={() => setMobileMenuOpen((open) => !open)}
+          className="mr-1 md:hidden"
+        >
           <AiOutlineMenu fontSize={24} fill="#AFB2BF" />
         </button>
+
+        {mobileMenuOpen && (
+          <nav className="absolute left-0 right-0 top-14 z-[1000] border-b border-richblack-700 bg-richblack-800 px-4 py-5 md:hidden">
+            <ul className="mx-auto flex max-w-maxContent flex-col gap-y-4 text-richblack-25">
+              {NavbarLinks.map((link, index) => (
+                <li key={index}>
+                  {link.title === "Catalog" ? (
+                    <details>
+                      <summary className="cursor-pointer list-none py-2 font-semibold">Catalog</summary>
+                      <div className="mt-2 flex flex-col rounded-lg bg-richblack-700 p-2">
+                        {loading ? (
+                          <p className="p-3 text-center">Loading...</p>
+                        ) : subLinks?.length ? (
+                          subLinks
+                            .filter((subLink) => subLink?.courses?.length > 0)
+                            .map((subLink, i) => (
+                              <Link
+                                key={i}
+                                to={`/catalog/${subLink.name.split(" ").join("-").toLowerCase()}`}
+                                onClick={() => setMobileMenuOpen(false)}
+                                className="rounded-lg px-3 py-3 hover:bg-richblack-600"
+                              >
+                                {subLink.name}
+                              </Link>
+                            ))
+                        ) : (
+                          <p className="p-3 text-center">No Courses Found</p>
+                        )}
+                      </div>
+                    </details>
+                  ) : (
+                    <Link
+                      to={link?.path}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={`block py-2 font-semibold ${
+                        matchRoute(link?.path) ? "text-yellow-25" : "text-richblack-25"
+                      }`}
+                    >
+                      {link.title}
+                    </Link>
+                  )}
+                </li>
+              ))}
+            </ul>
+
+            <div className="mx-auto mt-5 flex max-w-maxContent items-center gap-3 border-t border-richblack-700 pt-5">
+              {token === null && (
+                <>
+                  <Link
+                    to="/login"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex-1 rounded-[8px] border border-richblack-700 bg-richblack-800 px-4 py-3 text-center text-richblack-100"
+                  >
+                    Log in
+                  </Link>
+                  <Link
+                    to="/signup"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="flex-1 rounded-[8px] bg-yellow-50 px-4 py-3 text-center text-richblack-900"
+                  >
+                    Sign up
+                  </Link>
+                </>
+              )}
+              {token !== null && (
+                <>
+                  {user?.accountType === ACCOUNT_TYPE.STUDENT && (
+                    <Link
+                      to="/dashboard/cart"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="flex items-center gap-2 rounded-[8px] border border-richblack-700 px-4 py-3 text-richblack-100"
+                    >
+                      <AiOutlineShoppingCart className="text-xl" />
+                      Cart
+                      {totalItems > 0 && (
+                        <span className="grid h-5 w-5 place-items-center rounded-full bg-richblack-600 text-xs text-yellow-100">
+                          {totalItems}
+                        </span>
+                      )}
+                    </Link>
+                  )}
+                  <Link
+                    to="/dashboard/my-profile"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="rounded-[8px] border border-richblack-700 px-4 py-3 text-richblack-100"
+                  >
+                    Dashboard
+                  </Link>
+                </>
+              )}
+            </div>
+          </nav>
+        )}
       </div>
     </div>
   );

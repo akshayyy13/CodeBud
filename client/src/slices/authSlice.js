@@ -1,6 +1,18 @@
 import { createSlice } from "@reduxjs/toolkit";
 
-const token = localStorage.getItem("token");
+function getStoredToken() {
+  const stored = localStorage.getItem("token");
+  if (!stored) return null;
+
+  try {
+    const token = JSON.parse(stored);
+    return typeof token === "string" ? token : null;
+  } catch {
+    return stored;
+  }
+}
+
+const token = getStoredToken();
 
 const initialState = {
   signUpData: null,
@@ -21,6 +33,7 @@ const authSlice = createSlice({
     },
     setToken(state, value) {
       state.token = value.payload;
+      state.isAuthenticated = Boolean(value.payload);
     },
   },
 });

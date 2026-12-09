@@ -8,7 +8,7 @@ exports.createSubSection = async (req, res) => {
   try {
     // Extract necessary information from the request body
     const { sectionId, title, description } = req.body;
-    const video = req.files.video;
+    const video = req.files?.video;
 
     // Check if all necessary fields are provided
     if (!sectionId || !title || !description || !video) {
@@ -16,14 +16,12 @@ exports.createSubSection = async (req, res) => {
         .status(404)
         .json({ success: false, message: "All Fields are Required" });
     }
-    console.log(video);
 
     // Upload the video file to Cloudinary
     const uploadDetails = await uploadImageToCloudinary(
       video,
       process.env.FOLDER_NAME
     );
-    console.log(uploadDetails);
     // Create a new sub-section with the necessary information
     const SubSectionDetails = await SubSection.create({
       title: title,
@@ -36,8 +34,12 @@ exports.createSubSection = async (req, res) => {
     const updatedSection = await Section.findByIdAndUpdate(
       { _id: sectionId },
       { $push: { subSection: SubSectionDetails._id } },
-      { new: true }
+      { returnDocument: "after" }
     ).populate("subSection");
+    if (!updatedSection) {
+      await SubSection.findByIdAndDelete(SubSectionDetails._id);
+      return res.status(404).json({ success: false, message: "Section not found" });
+    }
 
     // Return the updated section in the response
     return res.status(200).json({ success: true, data: updatedSection });
@@ -104,14 +106,17 @@ exports.updateSubSection = async (req, res) => {
 exports.deleteSubSection = async (req, res) => {
   try {
     const { subSectionId, sectionId } = req.body;
-    await Section.findByIdAndUpdate(
-      { _id: sectionId },
+    const sectionWithSubSection = await Section.findOneAndUpdate(
+      { _id: sectionId, subSection: subSectionId },
       {
         $pull: {
           subSection: subSectionId,
         },
       }
     );
+    if (!sectionWithSubSection) {
+      return res.status(404).json({ success: false, message: "SubSection not found" });
+    }
     const subSection = await SubSection.findByIdAndDelete({
       _id: subSectionId,
     });

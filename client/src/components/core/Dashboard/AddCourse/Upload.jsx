@@ -1,10 +1,8 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { useDropzone } from "react-dropzone"
 import { FiUploadCloud } from "react-icons/fi"
-// import { useSelector } from "react-redux"
-
-import "video-react/dist/video-react.css"
 import { Player } from "video-react"
+import "video-react/dist/video-react.css"
 
 export default function Upload({
   name,
@@ -16,46 +14,40 @@ export default function Upload({
   viewData = null,
   editData = null,
 }) {
-  // const { course } = useSelector((state) => state.course)
-  const [selectedFile, setSelectedFile] = useState(null)
-  const [previewSource, setPreviewSource] = useState(
-    viewData ? viewData : editData ? editData : ""
-  )
-  const inputRef = useRef(null)
+  const [previewSource, setPreviewSource] = useState(viewData || editData || "")
+  const [fileError, setFileError] = useState("")
+  const formats = video ? "MP4" : "JPG, JPEG, or PNG"
 
-  const onDrop = (acceptedFiles) => {
-    const file = acceptedFiles[0]
-    if (file) {
-      previewFile(file)
-      setSelectedFile(file)
-    }
-  }
+  const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
+    accept: video
+      ? { "video/mp4": [".mp4"] }
+      : { "image/jpeg": [".jpeg", ".jpg"], "image/png": [".png"] },
+    multiple: false,
+    disabled: Boolean(viewData),
+    noClick: true,
+    noKeyboard: true,
+    onDrop: ([file], rejections) => {
+      if (!file) {
+        if (rejections.length) setFileError("Select one " + formats + " file.")
+        return
+      }
 
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
-    accept: !video
-      ? { "image/*": [".jpeg", ".jpg", ".png"] }
-      : { "video/*": [".mp4"] },
-    onDrop,
+      setFileError("")
+      const reader = new FileReader()
+      reader.onload = () => {
+        setPreviewSource(reader.result)
+        setValue(name, file, { shouldValidate: true, shouldDirty: true })
+      }
+      reader.onerror = () => setFileError("Could not read the selected file.")
+      reader.readAsDataURL(file)
+    },
   })
-
-  const previewFile = (file) => {
-    // console.log(file)
-    const reader = new FileReader()
-    reader.readAsDataURL(file)
-    reader.onloadend = () => {
-      setPreviewSource(reader.result)
-    }
-  }
 
   useEffect(() => {
     register(name, { required: true })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [register])
+  }, [name, register])
 
-  useEffect(() => {
-    setValue(name, selectedFile)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedFile, setValue])
+  const background = isDragActive ? "bg-richblack-600" : "bg-richblack-700"
 
   return (
     <div className="flex flex-col space-y-2">
@@ -63,28 +55,26 @@ export default function Upload({
         {label} {!viewData && <sup className="text-pink-200">*</sup>}
       </label>
       <div
-        className={`${
-          isDragActive ? "bg-richblack-600" : "bg-richblack-700"
-        } flex min-h-[250px] cursor-pointer items-center justify-center rounded-md border-2 border-dotted border-richblack-500`}
+        className={background + " flex min-h-[250px] items-center justify-center rounded-md border-2 border-dotted border-richblack-500"}
+        {...getRootProps()}
       >
         {previewSource ? (
           <div className="flex w-full flex-col p-6">
-            {!video ? (
+            {video ? (
+              <Player aspectRatio="16:9" playsInline src={previewSource} />
+            ) : (
               <img
                 src={previewSource}
                 alt="Preview"
                 className="h-full w-full rounded-md object-cover"
               />
-            ) : (
-              <Player aspectRatio="16:9" playsInline src={previewSource} />
             )}
             {!viewData && (
               <button
                 type="button"
                 onClick={() => {
                   setPreviewSource("")
-                  setSelectedFile(null)
-                  setValue(name, null)
+                  setValue(name, null, { shouldDirty: true })
                 }}
                 className="mt-3 text-richblack-400 underline"
               >
@@ -93,27 +83,33 @@ export default function Upload({
             )}
           </div>
         ) : (
-          <div
-            className="flex w-full flex-col items-center p-6"
-            {...getRootProps()}
-          >
-            <input {...getInputProps()} ref={inputRef} />
-            <div className="grid aspect-square w-14 place-items-center rounded-full bg-pure-greys-800">
-              <FiUploadCloud className="text-2xl text-yellow-50" />
-            </div>
-            <p className="mt-2 max-w-[200px] text-center text-sm text-richblack-200">
-              Drag and drop an {!video ? "image" : "video"}, or click to{" "}
-              <span className="font-semibold text-yellow-50">Browse</span> a
-              file
-            </p>
-            <ul className="mt-10 flex list-disc justify-between space-x-12 text-center  text-xs text-richblack-200">
-              <li>Aspect ratio 16:9</li>
-              <li>Recommended size 1024x576</li>
-            </ul>
-          </div>
+          <>
+            <input {...getInputProps({ id: name })} />
+            <button
+              type="button"
+              onClick={open}
+              aria-label={"Browse for " + label}
+              className="flex min-h-[250px] w-full cursor-pointer flex-col items-center justify-center p-6"
+            >
+              <span className="grid aspect-square w-14 place-items-center rounded-full bg-pure-greys-800">
+                <FiUploadCloud className="text-2xl text-yellow-50" />
+              </span>
+              <span className="mt-2 max-w-[200px] text-center text-sm text-richblack-200">
+                Drag and drop an {video ? "MP4 video" : "image"}, or click to{" "}
+                <span className="font-semibold text-yellow-50">Browse</span>
+              </span>
+              <span className="mt-3 text-xs text-richblack-200">{formats}</span>
+              <span className="mt-2 text-xs text-richblack-200">
+                Aspect ratio 16:9 · Recommended size 1024 × 576
+              </span>
+            </button>
+          </>
         )}
       </div>
-      {errors[name] && (
+      {fileError && (
+        <span role="alert" className="text-xs text-pink-200">{fileError}</span>
+      )}
+      {!fileError && errors[name] && (
         <span className="ml-2 text-xs tracking-wide text-pink-200">
           {label} is required
         </span>

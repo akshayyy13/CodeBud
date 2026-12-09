@@ -2,6 +2,12 @@ const express = require("express");
 const router = express.Router();
 const { auth, isInstructor,isAdmin, isStudent } = require("../middlewares/auth");
 const {
+  requireCourseOwner,
+  requireCourseSectionOwner,
+  requireSectionOwner,
+  requireSubSectionOwner,
+} = require("../middlewares/courseOwnership");
+const {
   createCourse,
   getAllCourses,
   getCourseDetails,
@@ -23,19 +29,19 @@ router.post("/createCourse",auth,isInstructor,createCourse);
 router.get("/getAllCourses", getAllCourses);
 router.post("/getCourseDetails", getCourseDetails);
 router.post("/getFullCourseDetails", auth, getFullCourseDetails);
-router.post("/editCourse",editCourse)
-router.delete("/deleteCourse", deleteCourse);
+router.post("/editCourse", auth, isInstructor, requireCourseOwner, editCourse);
+router.delete("/deleteCourse", auth, isInstructor, requireCourseOwner, deleteCourse);
 
 
 router.get("/getInstructorCourses", auth, isInstructor, getInstructorCourses);
 
-router.post("/addSection",auth,isInstructor,createSection);
-router.put("/updateSection",auth,isInstructor,updateSection);
-router.delete("/deleteSection",auth,isInstructor,deleteSection);
+router.post("/addSection", auth, isInstructor, requireCourseOwner, createSection);
+router.put("/updateSection", auth, isInstructor, requireCourseSectionOwner, updateSection);
+router.delete("/deleteSection", auth, isInstructor, requireCourseSectionOwner, deleteSection);
 
-router.post("/addSubSection",auth,isInstructor,createSubSection)
-router.put("/updateSubSection",auth,isInstructor,updateSubSection)
-router.delete("/deleteSubSection",auth,isInstructor,deleteSubSection);
+router.post("/addSubSection", auth, isInstructor, requireSectionOwner, createSubSection);
+router.put("/updateSubSection", auth, isInstructor, requireSubSectionOwner, updateSubSection);
+router.delete("/deleteSubSection", auth, isInstructor, requireSubSectionOwner, deleteSubSection);
 
 
 // category routes only by admin
@@ -43,7 +49,7 @@ router.post("/createCategory",auth,isAdmin,createCategory);
 router.get("/showAllCategories",showAllCategories)
 router.post("/getCategoryPageDetails",categoryPageDetails);
 
-router.post("/createRating",createRating);
+router.post("/createRating", auth, isStudent, createRating);
 router.get("/getAverageRating",getAverageRating)
 router.get("/getReviews",getAllRatingAndReviews)
 

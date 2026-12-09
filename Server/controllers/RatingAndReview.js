@@ -1,63 +1,57 @@
 const RatingAndReview = require("../models/RatingAndReview");
 const Course = require("../models/Course");
-const { mongo, default: mongoose } = require("mongoose");
+const mongoose = require("mongoose");
 
-// createRating
 exports.createRating = async (req, res) => {
   try {
-    // console.log("Data ",req.body)
-    // const userId = req.user.id;
-    
-    console.log("Data not verified")
-    const { rating, review, courseId,userId } = req.body;
-    const courseDetals = await Course.findOne({
-      _id: courseId,
-      studentsEnrolled: { $elemMatch: { $eq: userId } },
-    });
-    console.log("Course ->",courseDetals)
+    const { rating, review, courseId } = req.body || {};
+    const userId = req.user.id;
 
-    if (!courseDetals) {
-      return res.status(404).json({
+    if (
+      typeof courseId !== "string" ||
+      !mongoose.isObjectIdOrHexString(courseId) ||
+      typeof rating !== "number" ||
+      rating < 0.5 ||
+      rating > 5 ||
+      !Number.isInteger(rating * 2) ||
+      typeof review !== "string" ||
+      !review.trim()
+    ) {
+      return res.status(400).json({
         success: false,
-        message: "Student is not enrolled in the course",
+        message: "Provide a valid course, a star rating, and a review",
       });
     }
-    const alreadyReviewed = await RatingAndReview.findOne({
-      user: userId,
-      course: courseId,
+
+    const result = await mongoose.connection.transaction(async (session) => {
+      const enrollment = { _id: courseId, studentsEnrolled: userId };
+      if (!(await Course.exists(enrollment).session(session))) {
+        return { status: 404, message: "Student is not enrolled in the course" };
+      }
+
+      const existingReview = await RatingAndReview.exists({ user: userId, course: courseId })
+        .session(session);
+      if (existingReview) {
+        return { status: 409, message: "You have already reviewed this course" };
+      }
+
+      const [ratingReview] = await RatingAndReview.create(
+        [{ rating, review: review.trim(), course: courseId, user: userId }],
+        { session }
+      );
+
+      // Concurrent reviews for this course contend on this write. The transaction
+      // retries with a fresh view, so it can see a review committed in the meantime.
+      await Course.updateOne(enrollment, { $addToSet: { ratingAndReviews: ratingReview._id } })
+        .session(session);
+      return { status: 200, message: "Rating and review submitted", ratingReview };
     });
-    if (alreadyReviewed) {
-      return res.json({
-        success: false,
-        message: "Already Reviewed by the user",
-      });
-    }
-    const ratingReview = await RatingAndReview.create({
-      rating,
-      review,
-      course: courseId,
-      user: userId,
-    });
-    const updatedCourseDetails = await Course.findByIdAndUpdate(
-      { _id: courseId },
-      {
-        $push: {
-          ratingAndReviews: ratingReview._id,
-        },
-      },
-      { new: true }
-    );
-    console.log(updatedCourseDetails);
-    return res.status(200).json({
-      success: true,
-      message: "Rating and review successfully",
-      ratingReview,
-    });
+
+    const { status, message, ratingReview } = result;
+    return res.status(status).json({ success: status === 200, message, ratingReview });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+    console.error("Could not create course review:", error.message);
+    return res.status(500).json({ success: false, message: "Could not create rating" });
   }
 };
 
@@ -107,13 +101,14 @@ exports.getAllRatingAndReviews = async (req, res) => {
       })
       .populate({
         path: "course",
-        select: "courseName", //Specify the fields you want to populate from the "Course" model
+        match: { status: "Published" },
+        select: "courseName",
       })
       .exec();
 
     res.status(200).json({
       success: true,
-      data: allReviews,
+      data: allReviews.filter(({ course }) => course),
     });
   } catch (error) {
     console.error(error);

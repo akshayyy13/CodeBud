@@ -36,7 +36,6 @@ export function updateDisplayPicture(token, formData) {
       toast.success("Display Picture Updated Successfully")
       dispatch(setUser(response.data.data))
     } catch (error) {
-      console.log("UPDATE_DISPLAY_PICTURE_API API ERROR............", error)
       toast.error("Could Not Update Display Picture")
     }
     toast.dismiss(toastId)
@@ -62,26 +61,8 @@ export function updateProfile(token, formData) {
       dispatch(
         setUser({ ...response.data.userDetails, image: userImage })
         )
-      // const userImage = response.data.userDetails.image
-      // ? response.data.userDetails.image
-      // : `https://api.dicebear.com/5.x/initials/svg?seed=${response.data.userDetails.firstName} ${response.data.userDetails.lastName}`
-      // dispatch(
-      //   setUser({ ...response.data.profileDetails, image: userImage })
-      //   )
-        // console.log("Here")
-        var demo=JSON.stringify(response.data.profileDetails);
-        console.log("Demo :", demo , demo.length)
-        // console.log(" Local Storage :", localStorage.user , localStorage.user.length);
-        // let x = localStorage.user;
-        // console.log("x-->",typeof(x))
-        // JSON.parse(x);
-        // console.log("x-->",typeof(x))
-        // JSON.stringify(x)
-        // console.log("x-->",typeof(x))
-
       toast.success("Profile Updated Successfully")
     } catch (error) {
-      console.log("UPDATE_PROFILE_API API ERROR............", error)
       toast.error("Could Not Update Profile")
     }
     toast.dismiss(toastId)
@@ -122,7 +103,6 @@ export function deleteProfile(token, navigate) {
       toast.success("Profile Deleted Successfully")
       dispatch(logout(navigate))
     } catch (error) {
-      console.log("DELETE_PROFILE_API API ERROR............", error)
       toast.error("Could Not Delete Profile")
     }
     toast.dismiss(toastId)

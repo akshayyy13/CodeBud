@@ -1,14 +1,20 @@
-const mongoose = require("mongoose")
-require("dotenv").config()
+const mongoose = require("mongoose");
 
-exports.connect = ()=>{
-    mongoose.connect(process.env.MONGODB_URL,{
+exports.connect = () => {
+  const dbUrl =
+    ["docker", "production"].includes(process.env.NODE_ENV)
+      ? process.env.MONGODB_URL
+      : process.env.MONGODB_URL_LOCAL;
 
-    }).then(()=>{
-        console.log("Db Connected")
-    }).catch((e)=>{
-        console.log("Db Connection Failed")
-        console.error(e);
-        process.exit(1)
-    })
-} 
+  if (!dbUrl) {
+    return Promise.reject(
+      new Error(
+        `Missing database URL for NODE_ENV=${process.env.NODE_ENV || "unset"}`
+      )
+    );
+  }
+
+  return mongoose.connect(dbUrl).then(() => {
+    console.log("Db Connected");
+  });
+};

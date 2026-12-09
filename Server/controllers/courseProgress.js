@@ -1,54 +1,54 @@
+const mongoose = require("mongoose");
+const Course = require("../models/Course");
 const CourseProgress = require("../models/CourseProgress");
+const Section = require("../models/Section");
 const SubSection = require("../models/SubSection");
 
-
-exports.updateCourseProgress = async(req,res) => {
-    const {courseId, subSectionId} = req.body;
+exports.updateCourseProgress = async (req, res) => {
+  try {
+    const { courseId, subSectionId } = req.body || {};
     const userId = req.user.id;
-
-    try{
-        //check if the subsection is valid
-        const subSection = await SubSection.findById(subSectionId);
-
-        if(!subSection) {
-            return res.status(404).json({error:"Invalid SUbSection"});
-        }
-
-        console.log("SubSection Validation Done");
-
-        //check for old entry 
-        let courseProgress = await CourseProgress.findOne({
-            courseID:courseId,
-            userId:userId,
-        });
-        if(!courseProgress) {
-            return res.status(404).json({
-                success:false,
-                message:"Course Progress does not exist"
-            });
-        }
-        else {
-            console.log("Course Progress Validation Done");
-            //check for re-completing video/subsection
-            if(courseProgress.completedVideos.includes(subSectionId)) {
-                return res.status(400).json({
-                    error:"Subsection already completed",
-                });
-            }
-
-            //poush into completed video
-            courseProgress.completedVideos.push(subSectionId);
-            console.log("Copurse Progress Push Done");
-        }
-        await courseProgress.save();
-        console.log("Course Progress Save call Done");
-        return res.status(200).json({
-            success:true,
-            message:"Course Progress Updated Successfully",
-        })
+    if (
+      typeof courseId !== "string" ||
+      !mongoose.isObjectIdOrHexString(courseId) ||
+      typeof subSectionId !== "string" ||
+      !mongoose.isObjectIdOrHexString(subSectionId)
+    ) {
+      return res.status(400).json({ success: false, error: "Invalid course or subsection ID" });
     }
-    catch(error) {
-        console.error(error);
-        return res.status(400).json({error:"Internal Server Error"});
+
+    const course = await Course.findOne({ _id: courseId, studentsEnrolled: userId })
+      .select("courseContent")
+      .lean();
+    if (!course) {
+      return res.status(404).json({ success: false, error: "Student is not enrolled in the course" });
     }
-}
+
+    const section = await Section.exists({
+      _id: { $in: course.courseContent },
+      subSection: subSectionId,
+    });
+    if (!section || !(await SubSection.exists({ _id: subSectionId }))) {
+      return res.status(404).json({ success: false, error: "Subsection not found in this course" });
+    }
+
+    const progressFilter = { courseID: courseId, userId };
+    const progress = await CourseProgress.findOne(progressFilter).select("_id").lean();
+    if (!progress) {
+      return res.status(404).json({ success: false, message: "Course Progress does not exist" });
+    }
+
+    const update = await CourseProgress.updateOne(
+      { _id: progress._id, completedVideos: { $ne: subSectionId } },
+      { $addToSet: { completedVideos: subSectionId } }
+    );
+    if (!update.modifiedCount) {
+      return res.status(400).json({ success: false, error: "Subsection already completed" });
+    }
+
+    return res.status(200).json({ success: true, message: "Course Progress Updated Successfully" });
+  } catch (error) {
+    console.error("Could not update course progress:", error.message);
+    return res.status(500).json({ success: false, error: "Could not update course progress" });
+  }
+};
