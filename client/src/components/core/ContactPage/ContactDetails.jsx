@@ -1,16 +1,16 @@
 import React from "react"
-import * as Icon1 from "react-icons/bi"
-import * as Icon3 from "react-icons/hi2"
+import { BiWorld } from "react-icons/bi"
+import { HiChatBubbleLeftRight } from "react-icons/hi2"
 
 const contactDetails = [
   {
-    icon: "HiChatBubbleLeftRight",
+    icon: HiChatBubbleLeftRight,
     heading: "Chat on us",
     description: "Our friendly team is here to help.",
     details: "aks333552@gmail.com",
   },
   {
-    icon: "BiWorld",
+    icon: BiWorld,
     heading: "Visit us",
     description: "Come and say hello at our House.",
     details:
@@ -22,7 +22,7 @@ const ContactDetails = () => {
   return (
     <div className="flex flex-col gap-6 rounded-xl bg-richblack-800 p-4 lg:p-6">
       {contactDetails.map((ele, i) => {
-        let Icon = Icon1[ele.icon] || Icon3[ele.icon]
+        const Icon = ele.icon
         return (
           <div
             className="flex flex-col gap-[2px] p-3 text-sm text-richblack-200"

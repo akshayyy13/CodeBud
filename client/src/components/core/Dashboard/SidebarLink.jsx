@@ -1,10 +1,14 @@
 
-import * as Icons from "react-icons/vsc";
+import {
+  VscAccount, VscAdd, VscDashboard, VscMortarBoard, VscSettingsGear, VscVm,
+} from "react-icons/vsc";
 
 import { NavLink, matchPath, useLocation } from "react-router-dom";
 
+const icons = { VscAccount, VscAdd, VscDashboard, VscMortarBoard, VscSettingsGear, VscVm };
+
 const SidebarLink = ({ link,iconName}) => {
-  const Icon = Icons[iconName];
+  const Icon = icons[iconName];
   const location = useLocation();
 
   // console.log(link.name,Icon)

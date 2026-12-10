@@ -53,6 +53,11 @@ const Catalog = () => {
   if (!loading && !catalogPageData.success) {
     return <Error />;
   }
+  const { selectedCategory, differentCategory, mostSellingCourses } = catalogPageData.data;
+  const selectedCourses = active === 2
+    ? [...selectedCategory.courses].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+    : selectedCategory.courses;
+
   return (
     <div className=" text-white">
       <div className=" box-content bg-richblack-800 px-4">
@@ -98,30 +103,29 @@ const Catalog = () => {
           </p>
         </div>
         <div>
-          <CourseSlider
-            Courses={catalogPageData?.data?.selectedCategory?.courses}
-          />
+          {selectedCourses.length ? (
+            <CourseSlider Courses={selectedCourses} />
+          ) : (
+            <p className="px-4 py-6 text-richblack-200">No published courses in this category yet.</p>
+          )}
         </div>
       </div>
 
-      {/* section2 */}
-      <div className=" mx-auto box-content w-full max-w-maxContentTab px-4 py-12 lg:max-w-maxContent">
-        <div className="section_heading">
-          Top courses in {catalogPageData?.data?.differentCategory?.name}
+      {differentCategory?.courses?.length > 0 && (
+        <div className="mx-auto box-content w-full max-w-maxContentTab px-4 py-12 lg:max-w-maxContent">
+          <div className="section_heading">Top courses in {differentCategory.name}</div>
+          <div className="py-8">
+            <CourseSlider Courses={differentCategory.courses} />
+          </div>
         </div>
-        <div className="py-8">
-          <CourseSlider
-            Courses={catalogPageData?.data?.differentCategory?.courses}
-          />
-        </div>
-      </div>
+      )}
 
       {/* section3 */}
       <div className=" mx-auto box-content w-full max-w-maxContentTab px-4 py-12 lg:max-w-maxContent">
-        <div className="section_heading">Frequently Bought</div>
+        <div className="section_heading">Popular Courses</div>
         <div className="py-8">
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            {catalogPageData?.data?.mostSellingCourses
+            {mostSellingCourses
               ?.slice(0, 4)
               .map((course, i) => (
                 <Course_Card course={course} key={i} Height={"h-[400px]"} />

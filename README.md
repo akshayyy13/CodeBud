@@ -14,15 +14,15 @@ Course discovery, course authoring, enrollment, and learning progress can be spr
 
 ## Features
 
-- Student and instructor roles with account registration, login, and OTP email verification.
+- Student and instructor roles with account registration, login, and OTP email verification. Instructors can author and publish their own courses after signup.
 - Course browsing and enrollment, with instructor course authoring and section/lecture management.
-- Razorpay order creation, webhook/payment verification, and transaction status handling.
+- Razorpay order creation and server-side verification of captured payments from the Checkout callback. Successful verification enrolls the student in the courses recorded on the order.
 - Course progress tracking, ratings, reviews, and profile management.
 - REST API built with Express and MongoDB; media uploads use Cloudinary.
 
 ## Tech stack
 
-- **Frontend:** React 18, React Router, Redux Toolkit, Tailwind CSS
+- **Frontend:** React 18, React Router, Redux Toolkit, Vite, Tailwind CSS
 - **Backend:** Node.js, Express
 - **Database:** MongoDB with Mongoose
 - **Integrations:** Razorpay, Cloudinary, Brevo transactional email
@@ -30,21 +30,19 @@ Course discovery, course authoring, enrollment, and learning progress can be spr
 
 ## Local setup
 
-Prerequisites: Node.js and npm, a MongoDB database, and accounts/credentials for Cloudinary, Razorpay, and Brevo. Use test credentials for payment development. Never commit secrets.
+Use Node.js 22.12+ and npm for host development, or Docker Compose to run the full stack. Signup, checkout enrollment, course reviews, and account deletion use MongoDB transactions and require a replica set or sharded cluster. Use Razorpay test credentials for local development. Keep all credentials out of Git.
 
-1. Clone the repository and install backend dependencies:
+### Host development
 
-   ```bash
-   git clone https://github.com/akshayyy13/CodeBud.git
-   cd CodeBud/Server
-   npm install
-   ```
+1. Clone the repository and start a local MongoDB replica set, or use a development MongoDB Atlas cluster. The connection string below assumes a local replica set named `rs0` with a writable primary.
 
-2. Create `Server/.env` with the backend configuration:
+2. Create `Server/.env`:
 
    ```dotenv
+   NODE_ENV=development
    PORT=4000
-   MONGODB_URL=mongodb_connection_string
+   CLIENT_URL=http://localhost:3000
+   MONGODB_URL_LOCAL=mongodb://127.0.0.1:27017/codebud?replicaSet=rs0
    JWT_SECRET=replace_with_a_long_random_secret
    CLOUD_NAME=cloudinary_cloud_name
    API_KEY=cloudinary_api_key
@@ -53,36 +51,33 @@ Prerequisites: Node.js and npm, a MongoDB database, and accounts/credentials for
    RAZORPAY_KEY=razorpay_test_key
    RAZORPAY_SECRET=razorpay_test_secret
    BREVO_API_KEY=brevo_api_key
+   BREVO_SENDER_EMAIL=your_verified_sender@example.com
    ```
 
-3. Start the API:
+   Host development uses `MONGODB_URL_LOCAL`. Docker and production use `MONGODB_URL`. Environment variables supplied by the process take precedence over the files. If both the repository root and `Server/` have dotenv files, the root values are loaded first.
 
-   ```bash
-   npm run dev
-   ```
+3. From `Server/`, run `npm ci` and `npm run dev`. To populate the initial catalog categories on an empty development database, run `node config/seed.js`.
 
-   The server defaults to `http://localhost:4000`.
+4. Create `client/.env` with `REACT_APP_BASE_URL=http://localhost:4000/api/v1`. From `client/`, run `npm ci` and `npm start`, then open [http://localhost:3000](http://localhost:3000).
 
-4. In a second terminal, install and start the frontend:
+### Docker Compose
 
-   ```bash
-   cd CodeBud/client
-   npm install
-   ```
+Create a root `.env` with the JWT and provider settings above, then run `docker compose up --build -d`. Compose initializes a single-node MongoDB replica set with a persistent volume and supplies the backend database URL. The frontend runs at [http://localhost:3000](http://localhost:3000) and the API at [http://localhost:5001](http://localhost:5001). Seed an empty catalog with `docker compose exec backend node config/seed.js`.
 
-   Create `client/.env`:
+### Tests
 
-   ```dotenv
-   REACT_APP_BASE_URL=http://localhost:4000/api/v1
-   ```
+With the Compose MongoDB service running, run the server integration tests from the repository root:
 
-   Then run:
+```bash
+npm ci --prefix Server
+TEST_MONGO_URI='mongodb://127.0.0.1:27017/?directConnection=true' npm test --prefix Server
+```
 
-   ```bash
-   npm start
-   ```
+The suite creates an isolated temporary database and simulates Brevo and Razorpay. GitHub Actions runs the suite against a disposable replica set and builds the frontend.
 
-   The Create React App development server opens at `http://localhost:3000`.
+### Payments and instructor reporting
+
+Checkout verification runs when the browser returns a Razorpay payment ID, order ID, and signature. The app has no Razorpay webhook endpoint. The instructor dashboard labels revenue as an estimate based on current course prices and enrollment counts. Deploy the updated frontend before deploying the API version that removes student IDs from public course responses.
 
 ## Project layout
 

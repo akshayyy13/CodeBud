@@ -55,7 +55,6 @@ exports.signup = async (req, res) => {
         email: address,
         password: hashedPassword,
         accountType,
-        approved: accountType !== "Instructor",
         additionalDetails: profile._id,
         image: `https://api.dicebear.com/5.x/initials/svg?seed=${encodeURIComponent(firstName + " " + lastName)}`,
       }], { session });
@@ -68,7 +67,6 @@ exports.signup = async (req, res) => {
           lastName: user.lastName,
           email: user.email,
           accountType: user.accountType,
-          approved: user.approved,
         },
       };
     });

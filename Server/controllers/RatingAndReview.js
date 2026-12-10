@@ -94,10 +94,11 @@ exports.getAverageRating = async (req, res) => {
 exports.getAllRatingAndReviews = async (req, res) => {
   try {
     const allReviews = await RatingAndReview.find({})
+      .select("rating review user course")
       .sort({ rating: "desc" })
       .populate({
         path: "user",
-        select: "firstName lastName email image", // Specify the fields you want to populate from the "Profile" model
+        select: "firstName lastName image -_id",
       })
       .populate({
         path: "course",

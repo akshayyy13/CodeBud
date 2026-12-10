@@ -28,7 +28,7 @@ export default function Instructor() {
   }, [token])
 
   const totalAmount = instructorData?.reduce(
-    (acc, curr) => acc + curr.totalAmountGenerated,
+    (acc, curr) => acc + (curr.estimatedRevenue ?? curr.totalAmountGenerated ?? 0),
     0
   )
 
@@ -80,7 +80,7 @@ export default function Instructor() {
                   </p>
                 </div>
                 <div>
-                  <p className="text-lg text-richblack-200">Total Income</p>
+                  <p className="text-lg text-richblack-200">Estimated Revenue</p>
                   <p className="text-3xl font-semibold text-richblack-50">
                     Rs. {totalAmount}
                   </p>

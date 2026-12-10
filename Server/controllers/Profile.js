@@ -173,7 +173,7 @@ exports.instructorDashboard = async (req, res) => {
 
     const courseData = courseDetails.map((course) => {
       const totalStudentsEnrolled = course.studentsEnrolled.length;
-      const totalAmountGenerated = totalStudentsEnrolled * course.price;
+      const estimatedRevenue = totalStudentsEnrolled * course.price;
 
       // Create a new object with the additional fields
       const courseDataWithStats = {
@@ -182,7 +182,7 @@ exports.instructorDashboard = async (req, res) => {
         courseDescription: course.courseDescription,
         // Include other course properties as needed
         totalStudentsEnrolled,
-        totalAmountGenerated,
+        estimatedRevenue,
       };
 
       return courseDataWithStats;

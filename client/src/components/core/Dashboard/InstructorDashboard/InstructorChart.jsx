@@ -36,7 +36,7 @@ export default function InstructorChart({ courses }) {
     labels: courses.map((course) => course.courseName),
     datasets: [
       {
-        data: courses.map((course) => course.totalAmountGenerated),
+        data: courses.map((course) => course.estimatedRevenue ?? course.totalAmountGenerated ?? 0),
         backgroundColor: generateRandomColors(courses.length),
       },
     ],
@@ -71,7 +71,7 @@ export default function InstructorChart({ courses }) {
               : "text-yellow-400"
           }`}
         >
-          Income
+          Estimated Revenue
         </button>
       </div>
       <div className="relative mx-auto aspect-square h-full w-full">
