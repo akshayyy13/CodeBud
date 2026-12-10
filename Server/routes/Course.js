@@ -11,6 +11,7 @@ const {
   createCourse,
   getAllCourses,
   getCourseDetails,
+  getCourseEnrollment,
   getFullCourseDetails,
   editCourse,
   getInstructorCourses,
@@ -28,6 +29,7 @@ const { updateCourseProgress } = require("../controllers/courseProgress");
 router.post("/createCourse",auth,isInstructor,createCourse);
 router.get("/getAllCourses", getAllCourses);
 router.post("/getCourseDetails", getCourseDetails);
+router.get("/:courseId/enrollment", auth, isStudent, getCourseEnrollment);
 router.post("/getFullCourseDetails", auth, getFullCourseDetails);
 router.post("/editCourse", auth, isInstructor, requireCourseOwner, editCourse);
 router.delete("/deleteCourse", auth, isInstructor, requireCourseOwner, deleteCourse);

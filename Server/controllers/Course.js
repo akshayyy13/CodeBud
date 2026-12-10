@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { cardFields, cardPopulation, withEnrollmentCount } = require("../utils/publicCourse");
 const Course = require("../models/Course");
 const Category = require("../models/Category");
 const Section = require("../models/Section");
@@ -204,24 +205,11 @@ exports.editCourse = async (req, res) => {
 // Get Course List
 exports.getAllCourses = async (req, res) => {
   try {
-    const allCourses = await Course.find(
-      { status: "Published" },
-      {
-        courseName: true,
-        price: true,
-        thumbnail: true,
-        instructor: true,
-        ratingAndReviews: true,
-        studentsEnrolled: true,
-      }
-    )
-      .populate("instructor", "firstName lastName image")
-      .exec();
+    const courses = await Course.find({ status: "Published" }, cardFields)
+      .populate(cardPopulation)
+      .lean();
 
-    return res.status(200).json({
-      success: true,
-      data: allCourses,
-    });
+    return res.json({ success: true, data: courses.map(withEnrollmentCount) });
   } catch (error) {
     console.log(error);
     return res.status(404).json({
@@ -240,8 +228,8 @@ const instructorDetails = {
 
 function getCourseDuration(course) {
   let seconds = 0;
-  for (const section of course.courseContent) {
-    for (const lecture of section.subSection) {
+  for (const section of course.courseContent ?? []) {
+    for (const lecture of section.subSection ?? []) {
       seconds += parseInt(lecture.timeDuration, 10) || 0;
     }
   }
@@ -257,12 +245,13 @@ exports.getCourseDetails = async (req, res) => {
 
     const courseDetails = await Course.findOne({ _id: courseId, status: "Published" })
       .populate(instructorDetails)
-      .populate("category")
-      .populate("ratingAndReviews")
+      .populate("category", "name description")
+      .populate("ratingAndReviews", "rating -_id")
       .populate({
         path: "courseContent",
         populate: { path: "subSection", select: "-videoUrl" },
-      });
+      })
+      .lean();
 
     if (!courseDetails) {
       return res.status(404).json({ success: false, message: "Course not found" });
@@ -270,11 +259,37 @@ exports.getCourseDetails = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      data: { courseDetails, totalDuration: getCourseDuration(courseDetails) },
+      data: {
+        courseDetails: withEnrollmentCount({
+          ...courseDetails,
+          courseContent: courseDetails.courseContent ?? [],
+          ratingAndReviews: courseDetails.ratingAndReviews ?? [],
+        }),
+        totalDuration: getCourseDuration(courseDetails),
+      },
     });
   } catch (error) {
     console.error("Could not load public course details:", error.message);
     return res.status(500).json({ success: false, message: "Could not load course details" });
+  }
+};
+
+exports.getCourseEnrollment = async (req, res) => {
+  try {
+    const { courseId } = req.params;
+    if (!mongoose.isObjectIdOrHexString(courseId)) {
+      return res.status(400).json({ success: false, message: "Invalid course ID" });
+    }
+
+    const enrollment = await Course.exists({
+      _id: courseId,
+      status: "Published",
+      studentsEnrolled: req.user.id,
+    });
+    return res.json({ success: true, enrolled: Boolean(enrollment) });
+  } catch (error) {
+    console.error("Could not check enrollment:", error.message);
+    return res.status(500).json({ success: false, message: "Could not check enrollment" });
   }
 };
 

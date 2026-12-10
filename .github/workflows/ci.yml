@@ -1,0 +1,37 @@
+name: CodeBud CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            Server/package-lock.json
+            client/package-lock.json
+      - name: Start MongoDB replica set
+        run: |
+          touch .env
+          docker compose up -d --wait --wait-timeout 90 mongo
+      - name: Install backend dependencies
+        run: npm ci --prefix Server
+      - name: Run integration tests
+        run: npm test --prefix Server
+        env:
+          TEST_MONGO_URI: mongodb://127.0.0.1:27017/?directConnection=true
+      - name: Install frontend dependencies
+        run: npm ci --prefix client
+      - name: Build frontend
+        run: npm run build --prefix client

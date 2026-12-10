@@ -6,7 +6,7 @@ import { BiInfoCircle } from "react-icons/bi";
 import ReactMarkdown from "react-markdown";
 import { useNavigate, useParams } from "react-router-dom";
 import { buyCourse } from "../services/operations/studentFeaturesAPI";
-import { fetchCourseDetails } from "../services/operations/courseDetailsAPI";
+import { fetchCourseDetails, fetchCourseEnrollment } from "../services/operations/courseDetailsAPI";
 
 import GetAvgRating from "../utils/avgRating";
 import CourseAccordionBar from "../components/core/Course/CourseAccordionBar";
@@ -15,6 +15,9 @@ import ConfirmationModal from "../components/common/ConfirmationModal";
 import RatingStars from "../components/common/RatingStars";
 import { formatDate } from "../services/formatDate";
 
+import { toast } from "react-hot-toast";
+import { addToCart } from "../slices/cartSlice";
+import { ACCOUNT_TYPE } from "../utils/constants";
 import CourseDetailsCard from "../components/core/Course/CourseDetailsCard";
 
 const CourseDetails = () => {
@@ -26,20 +29,29 @@ const CourseDetails = () => {
   const navigate = useNavigate();
   const { courseId } = useParams();
 
-  const [courseData, setCourseData] = useState(null);
+  const [details, setDetails] = useState(null);
   const [confirmationModal, setConfirmationModal] = useState(null);
+  const enrollmentToken = user?.accountType === ACCOUNT_TYPE.STUDENT ? token : null;
+  const loaded = details?.courseId === courseId && details?.token === enrollmentToken;
+  const courseData = loaded ? details.courseData : null;
+  // The previous API is still served while the backend deploy rolls out.
+  const previousEnrollment = courseData?.data?.courseDetails?.studentsEnrolled;
+  const isEnrolled = loaded && (details.isEnrolled ?? previousEnrollment?.includes(user?._id));
+
   useEffect(() => {
-    const getCourseFullDetails = async () => {
-      try {
-        const result = await fetchCourseDetails(courseId);
-        // console.log("Printing CourseData-> " , result);
-        setCourseData(result);
-      } catch (error) {
-        console.log("Could not fetch coursse details");
-      }
-    };
-    getCourseFullDetails();
-  }, [courseId]);
+    let active = true;
+    async function loadCourse() {
+      const [courseData, isEnrolled] = await Promise.all([
+        fetchCourseDetails(courseId),
+        enrollmentToken
+          ? fetchCourseEnrollment(courseId, enrollmentToken).catch(() => null)
+          : false,
+      ]);
+      if (active) setDetails({ courseId, token: enrollmentToken, courseData, isEnrolled });
+    }
+    loadCourse();
+    return () => { active = false; };
+  }, [courseId, enrollmentToken]);
 
   const [avgReviewCount, setAverageReviewCount] = useState(0);
 
@@ -69,6 +81,14 @@ const CourseDetails = () => {
   };
 
   const handleBuyCourse = () => {
+    if (isEnrolled) {
+      navigate("/dashboard/enrolled-courses");
+      return;
+    }
+    if (token && user?.accountType !== ACCOUNT_TYPE.STUDENT) {
+      toast.error("Only students can purchase courses.");
+      return;
+    }
     if (token) {
       buyCourse(token, [courseId], user, navigate, dispatch);
       return;
@@ -81,6 +101,25 @@ const CourseDetails = () => {
       btn1Handler: () => navigate("/login"),
       btn2Handler: () => setConfirmationModal(null),
     });
+  };
+
+  const handleAddToCart = () => {
+    if (!token) {
+      setConfirmationModal({
+        text1: "Sign in to add this course",
+        text2: "Use a student account to add courses to your cart.",
+        btn1Text: "Login",
+        btn2Text: "Cancel",
+        btn1Handler: () => navigate("/login"),
+        btn2Handler: () => setConfirmationModal(null),
+      });
+      return;
+    }
+    if (user?.accountType !== ACCOUNT_TYPE.STUDENT) {
+      toast.error("Only students can add courses to their cart.");
+      return;
+    }
+    dispatch(addToCart(courseData.data.courseDetails));
   };
 
   if (loading || !courseData) {
@@ -104,7 +143,7 @@ const CourseDetails = () => {
     courseContent,
     ratingAndReviews,
     instructor,
-    studentsEnrolled,
+    enrollmentCount = previousEnrollment?.length ?? 0,
     createdAt,
   } = courseData.data?.courseDetails;
 
@@ -135,7 +174,7 @@ const CourseDetails = () => {
                 <span className="text-yellow-25">{avgReviewCount}</span>
                 <RatingStars Review_Count={avgReviewCount} Star_Size={24} />
                 <span>{`(${ratingAndReviews.length} reviews)`}</span>
-                <span>{`${studentsEnrolled.length} students enrolled`}</span>
+                <span>{`${enrollmentCount} students enrolled`}</span>
               </div>
               <div>
                 <p className="">
@@ -158,16 +197,19 @@ const CourseDetails = () => {
                 Rs. {price}
               </p>
               <button className="yellowButton" onClick={handleBuyCourse}>
-                Buy Now
+                {isEnrolled ? "Go To Course" : "Buy Now"}
               </button>
-              <button className="blackButton">Add to Cart</button>
+              {!isEnrolled && (
+                <button className="blackButton" onClick={handleAddToCart}>Add to Cart</button>
+              )}
             </div>
           </div>
           {/* Courses Card */}
           <div className="right-[1rem] top-[60px] mx-auto hidden min-h-[600px] w-1/3 max-w-[410px] translate-y-24 md:translate-y-0 lg:absolute  lg:block">
             <CourseDetailsCard
               course={courseData?.data?.courseDetails}
-              setConfirmationModal={setConfirmationModal}
+              isEnrolled={isEnrolled}
+              handleAddToCart={handleAddToCart}
               handleBuyCourse={handleBuyCourse}
             />
           </div>

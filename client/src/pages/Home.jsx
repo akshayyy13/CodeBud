@@ -1,15 +1,49 @@
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import { FaArrowRight } from "react-icons/fa";
 import { Link } from "react-router-dom";
 import HighlightText from "../components/core/HomePage/HighlightText";
 import CTAButton from "../components/core/HomePage/CTAButton";
 import Banner from "../assets/Images/banner.mp4";
+import bannerPoster from "../assets/Images/banner-poster.webp";
 import CodeBlocks from "../components/core/HomePage/CodeBlocks";
 import TimelineSection from "../components/core/HomePage/TimelineSection";
 import LearningLanguageSection from "../components/core/HomePage/LearningLanguageSection";
 import InstructorSection from "../components/core/HomePage/InstructorSection";
-import ReviewSlider from "../components/common/ReviewSlider"
 import ExploreMore from "../components/core/HomePage/ExploreMore";
+const ReviewSlider = lazy(() => import("../components/common/ReviewSlider"));
+
+function HomeReviews() {
+  const section = useRef(null);
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (!("IntersectionObserver" in window)) {
+      setVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setVisible(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: "200px" });
+    observer.observe(section.current);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={section} className="min-h-[184px]">
+      {visible && (
+        <Suspense fallback={null}>
+          <ReviewSlider />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
 const Home = () => {
   return (
     <div>
@@ -45,7 +79,15 @@ const Home = () => {
           </CTAButton>
         </div>
         <div className=" mx-3 my-12 max-w-[1035px] max-h-[515px] relative z-10 shadow-border">
-          <video muted loop autoPlay className=" max-h-[515px]">
+          <video
+            controls
+            muted
+            playsInline
+            preload="none"
+            poster={bannerPoster}
+            aria-label="CodeBud introduction video"
+            className="aspect-video max-h-[515px] w-full"
+          >
             <source src={Banner} type="video/mp4" />
           </video>
           <div className="absolute w-1 h-1 bg-black top-[30%] left-[43%] shadow-mine shadow-blue-400  -z-10"></div>
@@ -146,9 +188,7 @@ const Home = () => {
             </div>
             <div className="flex flex-col gap-5  items-start">
               <div className="text-[16px]">
-                The modern StudyNotion is the dictates its own terms. Today, to
-                be a competitive specialist requires more than professional
-                skills.
+                CodeBud helps you build practical skills for the jobs you want.
               </div>
               <CTAButton active={true} linkto={"/signup"}>
                 Learn More
@@ -164,7 +204,7 @@ const Home = () => {
       {/* Section 3 */}
       <div className=" w-11/12 mx-auto max-w-maxContent flex flex-col justify-between gap-8 bg-richblack-900 text-white">
         <InstructorSection />
-        <ReviewSlider />
+        <HomeReviews />
       </div>
 
       {/* Footer */}

@@ -7,6 +7,7 @@ import { courseEndpoints } from "../apis"
 
 const {
   COURSE_DETAILS_API,
+  COURSE_ENROLLMENT_API,
   COURSE_CATEGORIES_API,
   GET_ALL_COURSE_API,
   CREATE_COURSE_API,
@@ -56,12 +57,19 @@ export const fetchCourseDetails = async (courseId) => {
     }
     result = response.data
   } catch (error) {
-    result = error.response.data
+    result = error.response?.data ?? { success: false }
     // toast.error(error.response.data.message);
   }
   toast.dismiss(toastId)
   //   dispatch(setLoading(false));
   return result
+}
+
+export async function fetchCourseEnrollment(courseId, token) {
+  const response = await apiConnector("GET", COURSE_ENROLLMENT_API(courseId), null, {
+    Authorization: `Bearer ${token}`,
+  })
+  return response.data.enrolled
 }
 
 // fetching the available course categories
