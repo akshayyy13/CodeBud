@@ -3,7 +3,6 @@ import React, { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { apiConnector } from "../../../services/apiconnector";
 import { contactusEndpoint } from "../../../services/apis";
-import CountryCode from "../../../data/countrycode.json";
 
 const ContactUsForm = () => {
   const [loading, setLoading] = useState(false);
@@ -39,7 +38,6 @@ const ContactUsForm = () => {
         firstname: "",
         lastname: "",
         message: "",
-        phoneNo: "",
       });
     }
   }, [reset, isSubmitSuccessful]);
@@ -110,60 +108,6 @@ const ContactUsForm = () => {
         {errors.email && (
           <span className="-mt-1 text-[12px] text-yellow-100">
             Please enter your Email address.
-          </span>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <label
-          htmlFor="phonenumber"
-          className=" text-richblack-25 font-thin font-inter"
-        >
-          Phone Number
-        </label>
-
-        <div className="flex gap-5">
-          <div className="flex w-[65px] flex-col gap-2">
-            <select
-              type="text"
-              name="firstname"
-              id="firstname"
-              placeholder="Enter first name"
-              className="form-style p-2 bg-richblack-800 shadow-richblack-800 rounded-md text-richblack-100"
-              style={{ boxShadow: "rgb(36 49 70) 1px 1px 0px 1px" }}
-              {...register("countrycode", { required: true })}
-            >
-              {CountryCode.map((ele, i) => {
-                return (
-                  <option key={i} value={ele.code}>
-                    {ele.code} -{ele.country}
-                  </option>
-                );
-              })}
-            </select>
-          </div>
-          <div className="flex w-[calc(100%-90px)] flex-col gap-2">
-            <input
-              type="number"
-              name="phonenumber"
-              id="phonenumber"
-              placeholder="9876543210"
-              className="form-style p-2 bg-richblack-800 shadow-richblack-800 rounded-md text-richblack-100"
-              style={{ boxShadow: "rgb(36 49 70) 1px 1px 0px 1px" }}
-              {...register("phoneNo", {
-                required: {
-                  value: true,
-                  message: "Please enter your Phone Number.",
-                },
-                maxLength: { value: 12, message: "Invalid Phone Number" },
-                minLength: { value: 10, message: "Invalid Phone Number" },
-              })}
-            />
-          </div>
-        </div>
-        {errors.phoneNo && (
-          <span className="-mt-1 text-[12px] text-yellow-100">
-            {errors.phoneNo.message}
           </span>
         )}
       </div>

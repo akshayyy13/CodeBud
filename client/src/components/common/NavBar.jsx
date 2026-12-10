@@ -8,6 +8,7 @@ import logo from "../../assets/Logo/codebudhd.png"
 import { NavbarLinks } from "../../data/navbar-links";
 import { apiConnector } from "../../services/apiconnector";
 import { categories } from "../../services/apis";
+import { catalogSegment } from "../../utils/catalog";
 import { ACCOUNT_TYPE } from "../../utils/constants";
 import ProfileDropdown from "../core/Auth/ProfileDropDown";
 
@@ -83,10 +84,7 @@ function Navbar() {
                               )
                               ?.map((subLink, i) => (
                                 <Link
-                                  to={`/catalog/${subLink.name
-                                    .split(" ")
-                                    .join("-")
-                                    .toLowerCase()}`}
+                                  to={`/catalog/${encodeURIComponent(catalogSegment(subLink.name))}`}
                                   className="rounded-lg bg-transparent py-4 pl-4 hover:bg-richblack-50"
                                   key={i}
                                 >
@@ -172,7 +170,7 @@ function Navbar() {
                             .map((subLink, i) => (
                               <Link
                                 key={i}
-                                to={`/catalog/${subLink.name.split(" ").join("-").toLowerCase()}`}
+                                to={`/catalog/${encodeURIComponent(catalogSegment(subLink.name))}`}
                                 onClick={() => setMobileMenuOpen(false)}
                                 className="rounded-lg px-3 py-3 hover:bg-richblack-600"
                               >

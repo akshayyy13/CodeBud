@@ -7,42 +7,42 @@ import { getCatalogsPageData } from "../services/operations/pageAndComponentData
 import Course_Card from "../components/core/Catalog/Course_Card";
 import CourseSlider from "../components/core/Catalog/CourseSlider";
 import Error from "./Error";
+import { catalogSegment } from "../utils/catalog";
 import { useSelector } from "react-redux";
 const Catalog = () => {
   const { loading } = useSelector((state) => state.profile);
   const { catalogName } = useParams();
   const [active, setActive] = useState(1);
-  const [catalogPageData, setCatalogPageData] = useState(null);
-  const [categoryId, setCategoryId] = useState("");
+  const [catalog, setCatalog] = useState(null);
 
-  //Fetch all categories
   useEffect(() => {
-    const getCategories = async () => {
-      const res = await apiConnector("GET", categories.CATEGORIES_API);
-      const category_id = res?.data?.data?.filter(
-        (ct) => ct.name.split(" ").join("-").toLowerCase() === catalogName,
-      )[0]._id;
-      setCategoryId(category_id);
+    let active = true;
+
+    async function loadCatalog() {
+      let data;
+      try {
+        const response = await apiConnector("GET", categories.CATEGORIES_API);
+        const category = response.data?.data?.find(
+          (item) => catalogSegment(item.name) === catalogName,
+        );
+        if (category && active) {
+          data = await getCatalogsPageData(category._id);
+        }
+      } catch {
+        data = null;
+      }
+      if (active) {
+        setCatalog({ name: catalogName, data: data ?? { success: false } });
+      }
+    }
+
+    loadCatalog();
+    return () => {
+      active = false;
     };
-    getCategories();
   }, [catalogName]);
 
-  useEffect(() => {
-    const getCategoryDetails = async () => {
-      try {
-        const res = await getCatalogsPageData(categoryId);
-        // console.log("PRinting res: ", categoryId, res);
-        setCatalogPageData(res);
-      } catch (error) {
-        console.log(error);
-      }
-    };
-    if (categoryId) {
-      getCategoryDetails();
-    }
-  }, [categoryId]);
-
-  // console.log(catalogPageData);
+  const catalogPageData = catalog?.name === catalogName ? catalog.data : null;
   if (loading || !catalogPageData) {
     return (
       <div className="grid min-h-[calc(100vh-3.5rem)] place-items-center">

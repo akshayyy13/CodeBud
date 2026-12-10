@@ -6,8 +6,6 @@ import { FcGoogle } from "react-icons/fc";
 import { useSelector } from "react-redux";
 
 const Template = ({ title, desc1, desc2, image, formType }) => {
-  // console.log("ye rha mera form type");
-  // console.log(formtype)
   const { loading } = useSelector((state) => state.auth);
   return (
     <div>
@@ -16,8 +14,8 @@ const Template = ({ title, desc1, desc2, image, formType }) => {
           <div className="spinner "></div>
         </div>
       ) : (
-        <div className="flex justify-between w-11/12 max-w-[1160px] py-12 mx-auto gap-x-12 gap-y-0">
-          <div className="w-11/12 max-w-[450px]">
+        <div className="mx-auto grid w-11/12 max-w-[1160px] grid-cols-1 items-start gap-y-10 py-8 sm:py-12 lg:grid-cols-2 lg:gap-x-12">
+          <div className="mx-auto w-full min-w-0 max-w-[450px]">
             <h1 className="text-richblack-5 font-semibold text-[1.875rem] leading-[2.375rem]">
               {title}
             </h1>
@@ -47,22 +45,23 @@ const Template = ({ title, desc1, desc2, image, formType }) => {
             </button>
           </div>
 
-          <div className="flex items-center justify-center relative w-11/12 max-w-[450px] ">
+          <div className="mx-auto grid w-full max-w-[450px] pb-3 pr-3 sm:pb-5 sm:pr-5">
             <img
               src={frameImage}
-              alt="Pattern"
+              alt=""
+              aria-hidden="true"
               width={558}
               height={504}
               loading="lazy"
+              className="col-start-1 row-start-1 h-auto w-full translate-x-3 translate-y-3 sm:translate-x-5 sm:translate-y-5"
             />
-
             <img
               src={image}
               alt="Students"
               width={558}
-              height={490}
+              height={504}
               loading="lazy"
-              className="absolute top-[16%] right-[6%]"
+              className="relative col-start-1 row-start-1 h-auto w-full"
             />
           </div>
         </div>

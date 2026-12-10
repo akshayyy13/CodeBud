@@ -2,9 +2,7 @@ exports.contactUsEmail = (
     email,
     firstname,
     lastname,
-    message,
-    phoneNo,
-    countrycode
+    message
   ) => {
     return `<!DOCTYPE html>
     <html>
@@ -84,7 +82,6 @@ exports.contactUsEmail = (
                 <p>Here are the details you provided:</p>
                 <p>Name: ${firstname} ${lastname}</p>
                 <p>Email: ${email}</p>
-                <p>Phone Number: ${phoneNo}</p>
                 <p>Message: ${message}</p>
                 <p>We appreciate your interest and will get back to you shortly. </p>
             </div>
