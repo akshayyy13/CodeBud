@@ -341,19 +341,23 @@ exports.getFullCourseDetails = async (req, res) => {
   }
 };
 
-// Get a list of Course for a given Instructor
 exports.getInstructorCourses = async (req, res) => {
   try {
-    // Get the instructor ID from the authenticated user or request body
-    const instructorId = req.user.id;
-    // Find all courses belonging to the instructor
-    const instructorCourses = await Course.find({
-      instructor: instructorId,
-    }).sort({ createdAt: -1 });
-    // Return the instructor's courses
+    const instructorCourses = await Course.find({ instructor: req.user.id })
+      .sort({ createdAt: -1 })
+      .populate({
+        path: "courseContent",
+        select: "subSection",
+        populate: { path: "subSection", select: "timeDuration" },
+      });
+    const courses = instructorCourses.map((course) => {
+      const totalDuration = getCourseDuration(course);
+      course.depopulate("courseContent");
+      return { ...course.toObject(), totalDuration };
+    });
     res.status(200).json({
       success: true,
-      data: instructorCourses,
+      data: courses,
     });
   } catch (error) {
     console.error(error);

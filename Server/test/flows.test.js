@@ -329,6 +329,29 @@ test("catalog handles a lone category and public responses hide private user fie
 });
 
 
+test("instructor courses include lecture totals and preserve section IDs", async () => {
+  const owner = await register("duration-owner@example.invalid", "Instructor");
+  const other = await register("duration-other@example.invalid", "Instructor");
+  const lectures = await SubSection.create([
+    { timeDuration: "65" },
+    { timeDuration: "80" },
+  ]);
+  const section = await Section.create({ subSection: lectures.map(({ _id }) => _id) });
+  const course = await Course.create({
+    courseName: "Timed course", instructor: owner.id, courseContent: [section._id],
+  });
+  const emptyCourse = await Course.create({ courseName: "Empty course", instructor: owner.id });
+  await Course.create({ courseName: "Other instructor's course", instructor: other.id });
+
+  const response = await request("/course/getInstructorCourses", { token: owner.token });
+  assert.equal(response.status, 200);
+  const courses = new Map(response.data.data.map((item) => [item._id, item]));
+  assert.equal(courses.size, 2);
+  assert.equal(courses.get(course.id).totalDuration, "2m 25s");
+  assert.deepEqual(courses.get(course.id).courseContent, [section.id]);
+  assert.equal(courses.get(emptyCourse.id).totalDuration, "0s");
+});
+
 test("lecture uploads queue durable transcripts privately and replacement clears stale results", { timeout: 15000 }, async () => {
   const owner = await register("transcript-owner@example.invalid", "Instructor");
   const other = await register("transcript-other@example.invalid", "Instructor");

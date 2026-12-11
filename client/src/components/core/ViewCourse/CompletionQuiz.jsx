@@ -10,15 +10,22 @@ export default function CompletionQuiz({ courseId, subSectionId, token, onClose,
   const [question, setQuestion] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [missingQuestion, setMissingQuestion] = useState(null);
   const title = subSectionId ? "Lecture quiz" : "Course quiz";
 
-  const submit = useCallback(async (action, fields) => {
+  const submit = useCallback(async (action, fields, retry = false) => {
     setError("");
     setLoading(true);
     try {
-      setQuestion(await requestCompletionQuiz({ courseId, subSectionId, action, ...fields }, token));
+      const result = await requestCompletionQuiz({ courseId, subSectionId, action, ...fields }, token);
+      setMissingQuestion(null);
+      setQuestion(result);
     } catch (requestError) {
-      setError(requestError.response?.data?.message || "Could not connect to the quiz. Try again.");
+      if (action !== "answer" && requestError.response?.status === 422) {
+        setMissingQuestion({ action, fields, exhausted: retry });
+      } else {
+        setError(requestError.response?.data?.message || "Could not connect to the quiz. Try again.");
+      }
     } finally {
       setLoading(false);
     }
@@ -42,7 +49,6 @@ export default function CompletionQuiz({ courseId, subSectionId, token, onClose,
 
   const feedback = question?.feedback;
   const finalQuestion = question?.number === question?.limit;
-  const source = [feedback?.source?.sectionTitle, feedback?.source?.lectureTitle].filter(Boolean).join(" / ");
 
   return (
     <dialog
@@ -61,7 +67,7 @@ export default function CompletionQuiz({ courseId, subSectionId, token, onClose,
         </button>
       </div>
 
-      {question && (
+      {question && !missingQuestion && (
         <>
           <p className="mt-4 text-sm text-richblack-200">Question {question.number} of {question.limit}</p>
           <h3 ref={headingRef} tabIndex={-1} className="mt-2 text-lg font-medium">{question.prompt}</h3>
@@ -92,7 +98,6 @@ export default function CompletionQuiz({ courseId, subSectionId, token, onClose,
           {feedback && (
             <div className="mt-4" role="status">
               <p className="font-semibold">{feedback.correct ? "Correct" : "Incorrect"}</p>
-              {source && <p className="text-sm text-richblack-200">{source}</p>}
             </div>
           )}
         </>
@@ -100,10 +105,28 @@ export default function CompletionQuiz({ courseId, subSectionId, token, onClose,
 
       {loading && <p role="status" className="mt-4 text-sm text-richblack-200">{question && !feedback ? "Checking your answer…" : "Preparing a question…"}</p>}
       {error && <p role="alert" className="mt-4 text-sm text-pink-100">{error}</p>}
+      {missingQuestion && !loading && !error && (
+        <p role="status" className="mt-4 text-sm text-richblack-200">
+          {missingQuestion.exhausted
+            ? subSectionId ? "No questions in this video." : "No questions in this course."
+            : "Found no question."}
+        </p>
+      )}
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
-        {!question && error && <button type="button" onClick={() => submit("open")} className={primaryButton}>Try again</button>}
-        {feedback && (
+        {!question && !missingQuestion && error && <button type="button" onClick={() => submit("open")} className={primaryButton}>Try again</button>}
+        {missingQuestion?.exhausted && <button type="button" onClick={onClose} className={primaryButton}>Done</button>}
+        {missingQuestion && !missingQuestion.exhausted && (
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => submit(missingQuestion.action, missingQuestion.fields, true)}
+            className={primaryButton}
+          >
+            Retry
+          </button>
+        )}
+        {feedback && !missingQuestion && (
           <button
             type="button"
             disabled={loading}
@@ -113,7 +136,7 @@ export default function CompletionQuiz({ courseId, subSectionId, token, onClose,
             {finalQuestion ? "Done" : "Next question"}
           </button>
         )}
-        {onSwitchQuiz && (
+        {onSwitchQuiz && !missingQuestion?.exhausted && (
           <button type="button" onClick={onSwitchQuiz} className="rounded-md border border-richblack-500 px-4 py-2 hover:border-yellow-50">
             {subSectionId ? "Open course quiz" : "Open lecture quiz"}
           </button>
