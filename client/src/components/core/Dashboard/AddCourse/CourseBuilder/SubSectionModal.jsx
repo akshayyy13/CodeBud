@@ -12,6 +12,7 @@ import {
 import { setCourse } from "../../../../../slices/courseSlice";
 import IconBtn from "../../../../common/IconBtn";
 import Upload from "../Upload";
+import LectureTranscript from "./LectureTranscript";
 
 export default function SubSectionModal({
   modalData,
@@ -152,6 +153,11 @@ export default function SubSectionModal({
             viewData={view ? modalData.videoUrl : null}
             editData={edit ? modalData.videoUrl : null}
           />
+          {!view && (
+            <p className="text-sm text-richblack-200">
+              Saving a new video queues its audio for transcription with Gemini. Upload recordings you have permission to process.
+            </p>
+          )}
           {/* Lecture Title */}
           <div className="flex flex-col space-y-2">
             <label className="text-sm text-richblack-5" htmlFor="lectureTitle">
@@ -189,6 +195,9 @@ export default function SubSectionModal({
               </span>
             )}
           </div>
+          {view && modalData.videoUrl && (
+            <LectureTranscript sectionId={modalData.sectionId} lectureId={modalData._id} token={token} />
+          )}
           {!view && (
             <div className="flex justify-end">
               <IconBtn

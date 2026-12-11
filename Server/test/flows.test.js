@@ -3,6 +3,8 @@ const crypto = require("node:crypto");
 const { after, before, mock, test } = require("node:test");
 const express = require("express");
 const cookieParser = require("cookie-parser");
+const fileUpload = require("express-fileupload");
+const { v2: cloudinary } = require("cloudinary");
 const mongoose = require("mongoose");
 
 Object.assign(process.env, {
@@ -11,6 +13,7 @@ Object.assign(process.env, {
   RAZORPAY_SECRET: "integration-test-only",
   BREVO_API_KEY: "integration-test-only",
   CLIENT_URL: "http://localhost:3000",
+  GEMINI_QUIZ_MODEL: "gemini-3.5-flash-lite",
 });
 
 const authRoutes = require("../routes/User");
@@ -27,19 +30,95 @@ const RatingAndReview = require("../models/RatingAndReview");
 const SubSection = require("../models/SubSection");
 const Section = require("../models/Section");
 const User = require("../models/User");
+const { processNextTranscript } = require("../utils/transcriptQueue");
+const { transcribeLecture } = require("../utils/transcribeLecture");
 
 const emailMessages = [];
 const payments = new Map();
+const lectureUrl = "https://res.cloudinary.com/codebud-test/video/upload/v1/lecture.mp4";
+let nextUploadUrl = lectureUrl;
+const oversizedUrl = "https://res.cloudinary.com/codebud-test/video/upload/v1/large.mp4";
+const longLectureUrl = "https://res.cloudinary.com/codebud-test/video/upload/v1/long.mp4";
+const geminiOrigin = "https://generativelanguage.googleapis.com";
+const geminiUploadUrl = geminiOrigin + "/upload/v1beta/files";
+const geminiFileUri = geminiOrigin + "/v1beta/files/test-lecture";
+const fileRequests = [];
+const transcriptionRequests = [];
+const quizRequests = [];
+const quizResponses = [];
+let transcriptionStatus = 200;
+const transientResponses = [];
+let holdTranscription;
 let orderSequence = 0;
 let server;
 let origin;
 
 const localFetch = global.fetch;
 mock.method(global, "fetch", (url, options) => {
-  assert.equal(url, "https://api.brevo.com/v3/smtp/email", "Unexpected provider request");
+  const target = String(url);
+  const lectureAudio = "https://res.cloudinary.com/codebud-test/video/upload/br_64k:constant/v1/lecture.mp3";
+  const oversizedAudio = "https://res.cloudinary.com/codebud-test/video/upload/br_64k:constant/v1/large.mp3";
+  if (target === lectureAudio || target === oversizedAudio) {
+    assert.equal(options.redirect, "error");
+    assert.equal(options.headers, undefined);
+    const size = target.endsWith("/large.mp3") ? "64000001" : "5";
+    return new Response("audio", { headers: { "Content-Length": size, "Content-Type": "audio/mpeg" } });
+  }
+  if (target === "https://res.cloudinary.com/codebud-test/video/upload/br_64k:constant/v1/long.mp3") {
+    return new Response(new Uint8Array(14_000_001), { headers: { "Content-Type": "audio/mpeg" } });
+  }
+  if (target === geminiUploadUrl) {
+    fileRequests.push("start");
+    assert.equal(options.headers["x-goog-api-key"], "test-key-placeholder");
+    assert.equal(options.headers["X-Goog-Upload-Header-Content-Length"], "14000001");
+    return new Response(null, { headers: { "X-Goog-Upload-URL": geminiUploadUrl + "?upload_id=test" } });
+  }
+  if (target === geminiUploadUrl + "?upload_id=test") {
+    fileRequests.push("upload");
+    assert.equal(options.headers["x-goog-api-key"], undefined);
+    assert.equal(options.headers["X-Goog-Upload-Command"], "upload, finalize");
+    assert.equal(options.body.length, 14_000_001);
+    return Response.json({ file: { name: "files/test-lecture", state: "PROCESSING" } });
+  }
+  if (target === geminiFileUri) {
+    assert.equal(options.headers["x-goog-api-key"], "test-key-placeholder");
+    if (options.method === "DELETE") {
+      fileRequests.push("delete");
+      return new Response(null, { status: 204 });
+    }
+    fileRequests.push("status");
+    return Response.json({ name: "files/test-lecture", state: "ACTIVE" });
+  }
+  if (target === "https://generativelanguage.googleapis.com/v1beta/models/gemini-transcribe-1:generateContent") {
+    transcriptionRequests.push(JSON.parse(options.body));
+    assert.equal(options.headers["x-goog-api-key"], "test-key-placeholder");
+    assert.equal(options.headers["Content-Type"], "application/json");
+    assert.equal(options.redirect, "error");
+    const response = Response.json({
+      candidates: [{
+        finishReason: "STOP",
+        content: { parts: [{ audioTranscription: { text: "  A sample lecture transcript.  " } }] },
+      }],
+    }, transientResponses.shift() ?? { status: transcriptionStatus });
+    return holdTranscription ? holdTranscription(response) : response;
+  }
+  if (target === "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent") {
+    assert.equal(options.headers["x-goog-api-key"], "test-key-placeholder");
+    quizRequests.push(JSON.parse(JSON.parse(options.body).contents[0].parts[0].text));
+    assert.ok(quizResponses.length, "Unexpected quiz generation request");
+    const result = quizResponses.shift();
+    if (typeof result === "number") return new Response(null, { status: result });
+    return Response.json({ candidates: [{ content: { parts: [{ text: JSON.stringify(result) }] } }] });
+  }
+  assert.equal(target, "https://api.brevo.com/v3/smtp/email", "Unexpected provider request");
   emailMessages.push(JSON.parse(options.body));
   return new Response(null, { status: 201 });
 });
+
+mock.method(cloudinary.uploader, "upload", async () => ({
+  secure_url: nextUploadUrl,
+  duration: 10,
+}));
 
 mock.method(instance.orders, "create", async (order) => ({
   ...order,
@@ -66,7 +145,7 @@ before(async () => {
   await Promise.all(Object.values(mongoose.models).map((model) => model.init()));
 
   const app = express();
-  app.use(express.json(), cookieParser());
+  app.use(express.json(), cookieParser(), fileUpload());
   app.use("/auth", authRoutes);
   app.use("/course", courseRoutes);
   app.use("/payment", paymentRoutes);
@@ -88,14 +167,14 @@ after(async () => {
   }
 });
 
-async function request(path, { token, body } = {}) {
+async function request(path, { token, body, method = body === undefined ? "GET" : "POST" } = {}) {
   const headers = {};
   if (token) headers.Authorization = `Bearer ${token}`;
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (body !== undefined && !(body instanceof FormData)) headers["Content-Type"] = "application/json";
   const response = await localFetch(origin + path, {
-    method: body === undefined ? "GET" : "POST",
+    method,
     headers,
-    body: JSON.stringify(body),
+    body: body instanceof FormData ? body : JSON.stringify(body),
   });
   return { status: response.status, data: await response.json() };
 }
@@ -247,4 +326,286 @@ test("catalog handles a lone category and public responses hide private user fie
   assert.deepEqual(reviews.data.data[0].user, {
     firstName: "Test", lastName: "User", image: "https://api.dicebear.com/5.x/initials/svg?seed=Test%20User",
   });
+});
+
+
+test("lecture uploads queue durable transcripts privately and replacement clears stale results", { timeout: 15000 }, async () => {
+  const owner = await register("transcript-owner@example.invalid", "Instructor");
+  const other = await register("transcript-other@example.invalid", "Instructor");
+  const student = await register("transcript-student@example.invalid");
+  const section = await Section.create({});
+  const wrongSection = await Section.create({});
+  const course = await Course.create({
+    courseName: "Transcription course", instructor: owner.id,
+    status: "Draft", courseContent: [section._id, wrongSection._id],
+    studentsEnrolled: [student.id], tag: ["test"],
+  });
+  const upload = (subSectionId) => {
+    const body = new FormData();
+    body.set("sectionId", section.id);
+    body.set("title", "Lesson video");
+    body.set("description", "Saved from the course builder");
+    body.set("video", new Blob(["fake MP4 fixture"], { type: "video/mp4" }), "lesson.mp4");
+    if (subSectionId) body.set("subSectionId", subSectionId);
+    return request(subSectionId ? "/course/updateSubSection" : "/course/addSubSection", {
+      token: owner.token, body, method: subSectionId ? "PUT" : "POST",
+    });
+  };
+
+  const previous = { gemini: process.env.GEMINI_API_KEY, cloud: process.env.CLOUD_NAME, model: process.env.GEMINI_TRANSCRIPTION_MODEL };
+  delete process.env.GEMINI_API_KEY;
+  process.env.CLOUD_NAME = "codebud-test";
+  delete process.env.GEMINI_TRANSCRIPTION_MODEL;
+  try {
+    const uploaded = await upload();
+    assert.equal(uploaded.status, 200);
+    const lecture = uploaded.data.data.subSection[0];
+    assert.equal(lecture.transcription, undefined);
+
+    const status = (token, sectionId = section.id) => request("/course/getSubSectionTranscript", {
+      token, body: { sectionId, subSectionId: lecture._id },
+    });
+    const requeue = (id = lecture._id) => request("/course/transcribeSubSection", {
+      token: owner.token, body: { sectionId: section.id, subSectionId: id },
+    });
+    assert.equal((await status()).status, 401);
+    assert.equal((await status(student.token)).status, 403);
+    assert.equal((await status(other.token)).status, 403);
+    assert.equal((await status(owner.token, wrongSection.id)).status, 404);
+    assert.deepEqual((await status(owner.token)).data, { status: "queued", available: false });
+    assert.equal((await requeue()).status, 409);
+    assert.equal(await processNextTranscript(), false);
+    assert.equal(transcriptionRequests.length, 0);
+
+    process.env.GEMINI_API_KEY = "test-key-placeholder";
+    transientResponses.push({ status: 503 });
+    const requestCount = transcriptionRequests.length;
+    assert.deepEqual((await Promise.all([processNextTranscript(), processNextTranscript()])).sort(), [false, true]);
+    assert.equal(transcriptionRequests.length - requestCount, 2);
+    assert.deepEqual((await status(owner.token)).data, {
+      status: "ready", text: "A sample lecture transcript.", available: true,
+    });
+    assert.deepEqual(transcriptionRequests.at(-1), {
+      contents: [{ parts: [{ inlineData: { mimeType: "audio/mp3", data: Buffer.from("audio").toString("base64") } }] }],
+    });
+    assert.equal(await processNextTranscript(), false);
+    assert.equal((await requeue()).status, 409);
+
+    await Course.updateOne({ _id: course._id }, { $set: { status: "Published" } });
+    const publicDetails = await request("/course/getCourseDetails", { body: { courseId: course.id } });
+    const publicLesson = publicDetails.data.data.courseDetails.courseContent[0].subSection[0];
+    assert.equal(publicLesson.transcription, undefined);
+    assert.equal(publicLesson.videoUrl, undefined);
+    const studentDetails = await request("/course/getFullCourseDetails", {
+      token: student.token, body: { courseId: course.id },
+    });
+    const studentLesson = studentDetails.data.data.courseDetails.courseContent[0].subSection[0];
+    assert.equal(studentLesson.transcription, undefined);
+    assert.equal(studentLesson.videoUrl, lectureUrl);
+
+    // An expired claim can be picked up after restart, with the provider error saved for the instructor.
+    nextUploadUrl = oversizedUrl;
+    assert.equal((await upload(lecture._id)).status, 200);
+    assert.deepEqual((await status(owner.token)).data, { status: "queued", available: true });
+    await SubSection.updateOne({ _id: lecture._id }, { $set: {
+      "transcription.status": "processing", "transcription.leaseUntil": new Date(0),
+    } });
+    assert.equal(await processNextTranscript(), true);
+    const failure = (await status(owner.token)).data;
+    assert.equal(failure.status, "failed");
+    assert.match(failure.error, /64 MB/);
+    assert.equal(failure.text, undefined);
+    assert.equal((await requeue()).status, 202);
+
+    nextUploadUrl = lectureUrl;
+    assert.equal((await upload(lecture._id)).status, 200);
+    const providerStarted = Promise.withResolvers();
+    const providerRelease = Promise.withResolvers();
+    holdTranscription = async (response) => {
+      providerStarted.resolve();
+      await providerRelease.promise;
+      return response;
+    };
+    const processing = processNextTranscript();
+    try {
+      await Promise.race([
+        providerStarted.promise,
+        processing.then(() => { throw new Error("The queued job did not reach Gemini"); }),
+      ]);
+      assert.equal((await status(owner.token)).data.status, "processing");
+      assert.equal((await upload(lecture._id)).status, 200);
+    } finally {
+      holdTranscription = undefined;
+      providerRelease.resolve();
+      await processing;
+    }
+    assert.deepEqual((await status(owner.token)).data, { status: "queued", available: true });
+
+    transcriptionStatus = 429;
+    assert.equal(await processNextTranscript(), true);
+    assert.match((await status(owner.token)).data.error, /rate limited/);
+  } finally {
+    if (previous.gemini === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previous.gemini;
+    if (previous.cloud === undefined) delete process.env.CLOUD_NAME;
+    else process.env.CLOUD_NAME = previous.cloud;
+    if (previous.model === undefined) delete process.env.GEMINI_TRANSCRIPTION_MODEL;
+    else process.env.GEMINI_TRANSCRIPTION_MODEL = previous.model;
+    nextUploadUrl = lectureUrl;
+    transcriptionStatus = 200;
+    transientResponses.length = 0;
+  }
+});
+
+test("long lectures use the Gemini Files API and clean up the audio after success or a quota error", async () => {
+  const previousKey = process.env.GEMINI_API_KEY;
+  const previousCloud = process.env.CLOUD_NAME;
+  const previousModel = process.env.GEMINI_TRANSCRIPTION_MODEL;
+  process.env.GEMINI_API_KEY = "test-key-placeholder";
+  process.env.CLOUD_NAME = "codebud-test";
+  process.env.GEMINI_TRANSCRIPTION_MODEL = "gemini-transcribe-1";
+  try {
+    transcriptionStatus = 200;
+    assert.equal(await transcribeLecture(longLectureUrl), "A sample lecture transcript.");
+    assert.deepEqual(fileRequests, ["start", "upload", "status", "delete"]);
+    assert.deepEqual(transcriptionRequests.at(-1), {
+      contents: [{ parts: [{ fileData: { mimeType: "audio/mp3", fileUri: geminiFileUri } }] }],
+    });
+    transcriptionStatus = 429;
+    await assert.rejects(transcribeLecture(longLectureUrl), /rate limited/);
+    assert.deepEqual(fileRequests.slice(4), ["start", "upload", "status", "delete"]);
+  } finally {
+    transcriptionStatus = 200;
+    for (const [name, previous] of Object.entries({
+      GEMINI_API_KEY: previousKey, CLOUD_NAME: previousCloud, GEMINI_TRANSCRIPTION_MODEL: previousModel,
+    })) {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+    }
+  }
+});
+
+test("completion quizzes use scoped transcripts, reveal answers once, and generate distinct questions on demand", async () => {
+  const student = await register("quiz-student@example.invalid");
+  const outsider = await register("quiz-outsider@example.invalid");
+  const instructor = await register("quiz-instructor@example.invalid", "Instructor");
+  const facts = [
+    "The spread operator makes a shallow copy.",
+    "Object.keys lists the object's own enumerable string keys.",
+    "Object.assign copies enumerable properties to a target object.",
+    "Map preserves key insertion order when iterated.",
+  ];
+  const [first, second] = await SubSection.create([
+    { title: "Objects", transcription: { status: "ready", text: facts.slice(0, 3).join(" ") } },
+    { title: "Maps", transcription: { status: "ready", text: facts[3] } },
+  ]);
+  const unrelated = await SubSection.create({ title: "Outside this course" });
+  const section = await Section.create({ sectionName: "JavaScript", subSection: [first._id, second._id] });
+  const course = await Course.create({
+    courseName: "Quiz course", status: "Draft", courseContent: [section._id], instructor: instructor.id,
+    studentsEnrolled: [student.id], tag: ["test"],
+  });
+  const progress = await CourseProgress.create({ courseID: course.id, userId: student.id, completedVideos: [] });
+  const quiz = (action, { token = student.token, ...body } = {}) => request("/course/completionQuiz", {
+    token, body: { courseId: course.id, action, ...body },
+  });
+  const lecture = (action, fields) => quiz(action, { subSectionId: first.id, ...fields });
+  const fixture = (question, concept, evidence) => ({
+    question, concept, evidence, choices: ["Expected response", "Distractor A", "Distractor B", "Distractor C"], correctIndex: 0,
+  });
+  const spreadQuestion = fixture("How does spread copy nested objects?", "spread shallow copy", facts[0]);
+  const keysQuestion = fixture("Which keys does Object.keys include?", "enumerable own keys", facts[1]);
+  const assignQuestion = fixture("What does Object.assign do to its target?", "assign target properties", facts[2]);
+  const mapQuestion = fixture("How are Map entries ordered during iteration?", "map insertion order", facts[3]);
+  const previousKey = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "test-key-placeholder";
+  try {
+    assert.equal((await lecture("open", { token: null })).status, 401);
+    assert.equal((await lecture("open", { token: instructor.token })).status, 403);
+    assert.equal((await lecture("open")).status, 404);
+    await Course.updateOne({ _id: course._id }, { $set: { status: "Published" } });
+    assert.equal((await lecture("open", { token: outsider.token })).status, 404);
+    assert.equal((await lecture("open")).status, 403);
+    await CourseProgress.updateOne({ _id: progress._id }, { $set: { completedVideos: [first._id, unrelated._id] } });
+    assert.equal((await quiz("open")).status, 403);
+    assert.equal((await quiz("open", { subSectionId: unrelated.id })).status, 403);
+    assert.equal(quizRequests.length, 0);
+
+    quizResponses.push(spreadQuestion);
+    const opened = await lecture("open");
+    assert.equal(opened.status, 200);
+    const one = opened.data.question;
+    assert.equal(one.number, 1);
+    assert.equal(one.limit, 3);
+    assert.equal(one.prompt, spreadQuestion.question);
+    assert.equal(one.feedback, undefined);
+    assert.deepEqual(Object.keys(one).sort(), ["choices", "id", "limit", "number", "prompt"]);
+    assert.equal(quizRequests[0].transcript, facts.slice(0, 3).join(" "));
+    assert.equal((await lecture("next", { questionId: one.id })).status, 409);
+    assert.deepEqual(await lecture("open"), opened);
+    assert.equal(quizRequests.length, 1);
+
+    const correct = one.choices.indexOf("Expected response");
+    const wrong = one.choices.indexOf("Distractor A");
+    const answer = await lecture("answer", { questionId: one.id, selectedIndex: wrong });
+    assert.equal(answer.status, 200);
+    assert.deepEqual(answer.data.question.feedback, {
+      selectedIndex: wrong, correctIndex: correct, correct: false,
+      source: { lectureTitle: "Objects", sectionTitle: "JavaScript" },
+    });
+    assert.deepEqual(await lecture("answer", { questionId: one.id, selectedIndex: correct }), answer);
+    assert.deepEqual(await lecture("open"), answer);
+    assert.equal(quizRequests.length, 1);
+
+    quizResponses.push({ ...spreadQuestion, question: "Does spread create a shallow copy?" }, {
+      ...keysQuestion, evidence: facts[1].replace("object's", "object’s").replace(/\.$/, ""),
+    });
+    const advances = await Promise.all([lecture("next", { questionId: one.id }), lecture("next", { questionId: one.id })]);
+    const two = advances.find((result) => result.status === 200).data.question;
+    assert.ok(advances.every(({ status, data }) => status === 409 || data.question.id === two.id));
+    assert.equal(two.prompt, keysQuestion.question);
+    assert.deepEqual(quizRequests[1].previousQuestions, [{
+      prompt: spreadQuestion.question, concept: spreadQuestion.concept,
+    }]);
+    assert.equal(quizRequests.length, 3);
+
+    const right = await lecture("answer", { questionId: two.id, selectedIndex: two.choices.indexOf("Expected response") });
+    assert.equal(right.data.question.feedback.correct, true);
+    quizResponses.push({ ...assignQuestion, evidence: "This sentence does not appear in the transcript." }, assignQuestion);
+    const three = (await lecture("next", { questionId: two.id })).data.question;
+    assert.equal(three.prompt, assignQuestion.question);
+    assert.equal(three.number, 3);
+    await lecture("answer", { questionId: three.id, selectedIndex: 0 });
+    const last = await lecture("next", { questionId: three.id });
+    assert.equal(last.data.question.id, three.id);
+    assert.equal(quizRequests.length, 5);
+    assert.deepEqual(await lecture("open"), last);
+
+    await CourseProgress.updateOne({ _id: progress._id }, { $addToSet: { completedVideos: second._id } });
+    await SubSection.updateOne({ _id: second._id }, { $set: { "transcription.status": "queued" } });
+    assert.equal((await quiz("open", { subSectionId: second.id })).status, 422);
+    assert.equal(quizRequests.length, 5);
+    quizResponses.push(spreadQuestion);
+    const courseOne = (await quiz("open")).data.question;
+    assert.equal(courseOne.number, 1);
+    assert.notEqual(courseOne.id, one.id);
+    assert.deepEqual(quizRequests[5].previousQuestions, []);
+    await quiz("answer", { questionId: courseOne.id, selectedIndex: 0 });
+    await SubSection.updateOne({ _id: second._id }, { $set: { "transcription.status": "ready" } });
+    quizResponses.push(503, mapQuestion);
+    const courseTwo = (await quiz("next", { questionId: courseOne.id })).data.question;
+    assert.equal(courseTwo.prompt, mapQuestion.question);
+    assert.equal(quizRequests[6].transcript, facts[3]);
+    assert.deepEqual(quizRequests[6], quizRequests[7]);
+    const courseAnswer = await quiz("answer", { questionId: courseTwo.id, selectedIndex: 0 });
+    quizResponses.push(429);
+    const quota = await quiz("next", { questionId: courseTwo.id });
+    assert.equal(quota.status, 429);
+    assert.match(quota.data.message, /quota/);
+    assert.deepEqual(await quiz("open"), courseAnswer);
+    assert.equal(quizRequests.length, 9);
+  } finally {
+    if (previousKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = previousKey;
+  }
 });
