@@ -14,6 +14,7 @@ const courseRoutes = require("./routes/Course")
 const contactUsRoute = require("./routes/Contact");
 const database = require("./config/database")
 const { getClientUrl } = require("./config/clientUrl");
+const { startTranscriptWorker } = require("./utils/transcriptQueue");
 
 const cors =require("cors") //!Search about cors
 const {cloudinaryConnect} = require("./config/cloudinary")
@@ -56,6 +57,7 @@ database.connect()
     .then(() => {
         app.listen(PORT, () => {
             console.log(`App is running at ${PORT}`)
+            startTranscriptWorker();
         })
     })
     .catch((error) => {

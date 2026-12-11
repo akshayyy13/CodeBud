@@ -73,7 +73,21 @@ npm ci --prefix Server
 TEST_MONGO_URI='mongodb://127.0.0.1:27017/?directConnection=true' npm test --prefix Server
 ```
 
-The suite creates an isolated temporary database and simulates Brevo and Razorpay. GitHub Actions runs the suite against a disposable replica set and builds the frontend.
+The suite creates an isolated temporary database and simulates Brevo, Razorpay, Cloudinary downloads, and Gemini. GitHub Actions runs the suite against a disposable replica set and builds the frontend.
+
+### Automatic lecture transcription
+
+Create a key in [Google AI Studio](https://aistudio.google.com/apikey) and set `GEMINI_API_KEY` in the backend environment. For local Docker, add it to the repository root `.env` and recreate the backend with `docker compose up -d --force-recreate backend`. The default model is `gemini-transcribe-1`. Set `GEMINI_TRANSCRIPTION_MODEL` to override it with a compatible Gemini transcription model.
+
+Saving a newly uploaded or replacement lecture video queues transcription immediately, including for draft courses. The backend extracts 64 kbps MP3 audio from the saved Cloudinary video, sends it to Gemini, and stores the result with the lecture. The owning instructor can open the lecture in Course Builder to view the queued, processing, ready, or failed status and read the transcript. A failed job or a video uploaded before this feature can be queued from the same screen.
+
+The queue is stored in MongoDB and resumes after restarts. Jobs wait if Gemini is unconfigured. Transcription supports up to 64 MB of compressed audio per lecture. Audio above 14 MB uses the Gemini Files API, and the worker requests deletion once the transcription finishes. Only upload recordings you have permission to process. Check [Gemini quota](https://ai.google.dev/gemini-api/docs/rate-limits) and [Google’s data terms](https://ai.google.dev/gemini-api/terms) before using the free tier.
+
+### Completion quizzes
+
+Marking a lecture as complete opens its quiz. Completing the final outstanding lecture opens the course quiz, with an option to switch to that lecture's quiz. Each quiz has up to three questions. The server generates them one at a time from ready transcripts, reveals the correct choice after submission, and saves progress separately for each student and quiz. Course quizzes draw from available transcripts and prioritize lectures that have contributed fewer questions.
+
+Quizzes use the backend's existing `GEMINI_API_KEY` and default to `gemini-3.5-flash-lite`. Set `GEMINI_QUIZ_MODEL` to override the quiz model with one that supports structured output.
 
 ### Payments and instructor reporting
 

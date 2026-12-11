@@ -16,6 +16,8 @@ const {
   CREATE_SUBSECTION_API,
   UPDATE_SECTION_API,
   UPDATE_SUBSECTION_API,
+  TRANSCRIBE_SUBSECTION_API,
+  SUBSECTION_TRANSCRIPT_API,
   DELETE_SECTION_API,
   DELETE_SUBSECTION_API,
   GET_ALL_INSTRUCTOR_COURSES_API,
@@ -23,6 +25,7 @@ const {
   GET_FULL_COURSE_DETAILS_AUTHENTICATED,
   CREATE_RATING_API,
   LECTURE_COMPLETION_API,
+  COMPLETION_QUIZ_API,
 } = courseEndpoints
 
 export const getAllCourses = async () => {
@@ -168,7 +171,7 @@ export const createSubSection = async (data, token) => {
     if (!response?.data?.success) {
       throw new Error("Could Not Add Lecture")
     }
-    toast.success("Lecture Added")
+    toast.success("Lecture added and transcription queued")
     result = response?.data?.data
   } catch (error) {
     toast.error(error.message)
@@ -211,7 +214,7 @@ export const updateSubSection = async (data, token) => {
     if (!response?.data?.success) {
       throw new Error("Could Not Update Lecture")
     }
-    toast.success("Lecture Updated")
+    toast.success(data.has("video") ? "Lecture updated and transcription queued" : "Lecture updated")
     result = response?.data?.data
   } catch (error) {
     toast.error(error.message)
@@ -365,6 +368,13 @@ export const markLectureAsComplete = async (data, token) => {
   return result
 }
 
+export const requestCompletionQuiz = async (data, token) => {
+  const response = await apiConnector("POST", COMPLETION_QUIZ_API, data, {
+    authorization: `Bearer ${token}`,
+  })
+  return response.data.question
+}
+
 // create a rating for course
 export const createRating = async (data, token) => {
   const toastId = toast.loading("Loading...")
@@ -386,4 +396,20 @@ export const createRating = async (data, token) => {
   }
   toast.dismiss(toastId)
   return success
+}
+
+export async function fetchLectureTranscript(sectionId, subSectionId, token) {
+  const response = await apiConnector("POST", SUBSECTION_TRANSCRIPT_API, {
+    sectionId,
+    subSectionId,
+  }, { Authorization: `Bearer ${token}` })
+  return response.data
+}
+
+export async function queueLectureTranscript(sectionId, subSectionId, token) {
+  const response = await apiConnector("POST", TRANSCRIBE_SUBSECTION_API, {
+    sectionId,
+    subSectionId,
+  }, { Authorization: `Bearer ${token}` })
+  return response.data
 }

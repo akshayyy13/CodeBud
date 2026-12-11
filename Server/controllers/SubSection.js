@@ -1,7 +1,8 @@
-// Import necessary modules
+const mongoose = require("mongoose");
 const Section = require("../models/Section");
 const SubSection = require("../models/SubSection");
 const { uploadImageToCloudinary } = require("../utils/imageUploader");
+const { queuedTranscript } = require("../utils/transcriptQueue");
 
 // Create a new sub-section for a given section
 exports.createSubSection = async (req, res) => {
@@ -22,24 +23,28 @@ exports.createSubSection = async (req, res) => {
       video,
       process.env.FOLDER_NAME
     );
-    // Create a new sub-section with the necessary information
-    const SubSectionDetails = await SubSection.create({
-      title: title,
-      timeDuration: `${uploadDetails.duration}`,
-      description: description,
-      videoUrl: uploadDetails.secure_url,
+    const lectureId = new mongoose.Types.ObjectId();
+    const attached = await mongoose.connection.transaction(async (session) => {
+      const section = await Section.updateOne(
+        { _id: sectionId },
+        { $push: { subSection: lectureId } },
+        { session }
+      );
+      if (!section.matchedCount) return false;
+      await SubSection.create([{
+        _id: lectureId,
+        title,
+        timeDuration: String(uploadDetails.duration),
+        description,
+        videoUrl: uploadDetails.secure_url,
+        transcription: queuedTranscript(),
+      }], { session });
+      return true;
     });
-
-    // Update the corresponding section with the newly created sub-section
-    const updatedSection = await Section.findByIdAndUpdate(
-      { _id: sectionId },
-      { $push: { subSection: SubSectionDetails._id } },
-      { returnDocument: "after" }
-    ).populate("subSection");
-    if (!updatedSection) {
-      await SubSection.findByIdAndDelete(SubSectionDetails._id);
+    if (!attached) {
       return res.status(404).json({ success: false, message: "Section not found" });
     }
+    const updatedSection = await Section.findById(sectionId).populate("subSection");
 
     // Return the updated section in the response
     return res.status(200).json({ success: true, data: updatedSection });
@@ -81,6 +86,7 @@ exports.updateSubSection = async (req, res) => {
       );
       subSection.videoUrl = uploadDetails.secure_url;
       subSection.timeDuration = `${uploadDetails.duration}`;
+      subSection.transcription = queuedTranscript();
     }
 
     await subSection.save();

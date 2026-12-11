@@ -8,6 +8,7 @@ import { BigPlayButton, Player } from "video-react";
 import "video-react/dist/video-react.css";
 // import {AiFillPlayCircle} from "react-icons/ai"
 import IconBtn from "../../common/IconBtn";
+import CompletionQuiz from "./CompletionQuiz";
 
 const VideoDetails = () => {
   const { courseId, sectionId, subSectionId } = useParams();
@@ -23,6 +24,15 @@ const VideoDetails = () => {
   const [previewSource, setPreviewSource] = useState("");
   const [videoEnded, setVideoEnded] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [quizScope, setQuizScope] = useState(null);
+  const isLectureComplete = completedLectures.includes(subSectionId);
+  const allLectures = courseSectionData.flatMap((section) => section.subSection);
+  const remainingLectures = allLectures.filter((lecture) => !completedLectures.includes(lecture._id));
+  const isCourseComplete = allLectures.length > 0 && remainingLectures.length === 0;
+
+  useEffect(() => {
+    setQuizScope(null);
+  }, [courseId, subSectionId]);
 
   useEffect(() => {
     const setVideoSpecificDetails = async () => {
@@ -161,16 +171,15 @@ const VideoDetails = () => {
   };
 
   const handleLectureCompletion = async () => {
-    ///dummy code, baad me we will replace it witht the actual call
     setLoading(true);
-    //PENDING - > Course Progress PENDING
     const res = await markLectureAsComplete(
       { courseId: courseId, subSectionId: subSectionId },
       token,
     );
-    //state update
     if (res) {
       dispatch(updateCompletedLectures(subSectionId));
+      const completesCourse = remainingLectures.length === 1 && remainingLectures[0]._id === subSectionId;
+      setQuizScope(completesCourse ? "course" : "lecture");
     }
     setLoading(false);
   };
@@ -248,6 +257,24 @@ const VideoDetails = () => {
 
       <h1 className="mt-4 text-3xl font-semibold">{videoData?.title}</h1>
       <p className="pt-2 pb-6">{videoData?.description}</p>
+      {(isLectureComplete || isCourseComplete) && (
+        <div className="flex flex-wrap gap-3">
+          {isLectureComplete && <button type="button" className="blackButton" onClick={() => setQuizScope("lecture")}>Lecture quiz</button>}
+          {isCourseComplete && <button type="button" className="blackButton" onClick={() => setQuizScope("course")}>Course quiz</button>}
+        </div>
+      )}
+      {quizScope && (
+        <CompletionQuiz
+          key={quizScope}
+          courseId={courseId}
+          subSectionId={quizScope === "lecture" ? subSectionId : undefined}
+          token={token}
+          onClose={() => setQuizScope(null)}
+          onSwitchQuiz={isCourseComplete && isLectureComplete
+            ? () => setQuizScope(quizScope === "lecture" ? "course" : "lecture")
+            : undefined}
+        />
+      )}
     </div>
   );
 

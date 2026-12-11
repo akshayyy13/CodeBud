@@ -22,6 +22,8 @@ const { createSubSection, updateSubSection, deleteSubSection } = require("../con
 const { createCategory, showAllCategories, categoryPageDetails } = require("../controllers/Category");
 const { createRating, getAverageRating, getAllRatingAndReviews } = require("../controllers/RatingAndReview");
 const { updateCourseProgress } = require("../controllers/courseProgress");
+const { getTranscript, queueTranscript } = require("../controllers/Transcript");
+const { completionQuiz } = require("../controllers/CompletionQuiz");
 
 
 
@@ -44,6 +46,8 @@ router.delete("/deleteSection", auth, isInstructor, requireCourseSectionOwner, d
 router.post("/addSubSection", auth, isInstructor, requireSectionOwner, createSubSection);
 router.put("/updateSubSection", auth, isInstructor, requireSubSectionOwner, updateSubSection);
 router.delete("/deleteSubSection", auth, isInstructor, requireSubSectionOwner, deleteSubSection);
+router.post("/getSubSectionTranscript", auth, isInstructor, requireSubSectionOwner, getTranscript);
+router.post("/transcribeSubSection", auth, isInstructor, requireSubSectionOwner, queueTranscript);
 
 
 // category routes only by admin
@@ -56,6 +60,7 @@ router.get("/getAverageRating",getAverageRating)
 router.get("/getReviews",getAllRatingAndReviews)
 
 router.post("/updateCourseProgress", auth, isStudent, updateCourseProgress);
+router.post("/completionQuiz", auth, isStudent, completionQuiz);
 
 
 module.exports = router
