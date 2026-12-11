@@ -5,7 +5,7 @@ const MAX_AUDIO_BYTES = 64_000_000;
 const GEMINI_ORIGIN = "https://generativelanguage.googleapis.com";
 const TRANSCRIPTION_TIMEOUT_MS = 5 * 60 * 1000;
 const MP3_MIME_TYPE = "audio/mp3";
-const RETRY_DELAYS_MS = [1000, 2500];
+const RETRY_DELAYS_MS = [1000, 5000, 15000];
 const RETRYABLE_STATUSES = new Set([502, 503, 504]);
 
 class TranscriptionError extends Error {
@@ -163,8 +163,9 @@ async function requestTranscript(model, key, part, signal) {
         ? 0
         : /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now();
       const wait = Math.max(retryDelay ?? 0, Number.isFinite(serverDelay) ? serverDelay : 0);
-      if (retryDelay === null || wait > 5000) {
-        throw new TranscriptionError(503, "Gemini is temporarily unavailable. Please try again in a moment.");
+      if (retryDelay === null || wait > 60000) {
+        console.error("Gemini transcription temporarily unavailable", { model, status: response.status });
+        throw new TranscriptionError(503, "Gemini transcription is temporarily unavailable. Retry this lecture later.");
       }
       await delay(wait, undefined, { signal });
       continue;
@@ -190,7 +191,7 @@ async function transcribeLecture(videoUrl) {
     throw new TranscriptionError(503, "Lecture transcription is not configured.");
   }
 
-  const model = process.env.GEMINI_TRANSCRIPTION_MODEL?.trim() || "gemini-transcribe-1";
+  const model = process.env.GEMINI_TRANSCRIPTION_MODEL?.trim() || "gemini-3.5-transcribe";
   if (!/^gemini-[a-z0-9.-]+$/.test(model)) {
     throw new TranscriptionError(503, "The Gemini transcription model is misconfigured.");
   }

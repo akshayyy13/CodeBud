@@ -77,7 +77,7 @@ The suite creates an isolated temporary database and simulates Brevo, Razorpay, 
 
 ### Automatic lecture transcription
 
-Create a key in [Google AI Studio](https://aistudio.google.com/apikey) and set `GEMINI_API_KEY` in the backend environment. For local Docker, add it to the repository root `.env` and recreate the backend with `docker compose up -d --force-recreate backend`. The default model is `gemini-transcribe-1`. Set `GEMINI_TRANSCRIPTION_MODEL` to override it with a compatible Gemini transcription model.
+Create a key in [Google AI Studio](https://aistudio.google.com/apikey) and set `GEMINI_API_KEY` in the backend environment. For local Docker, add it to the repository root `.env` and recreate the backend with `docker compose up -d --force-recreate backend`. The default model is `gemini-3.5-transcribe`. Set `GEMINI_TRANSCRIPTION_MODEL` to override it with a compatible Gemini transcription model.
 
 Saving a newly uploaded or replacement lecture video queues transcription immediately, including for draft courses. The backend extracts 64 kbps MP3 audio from the saved Cloudinary video, sends it to Gemini, and stores the result with the lecture. The owning instructor can open the lecture in Course Builder to view the queued, processing, ready, or failed status and read the transcript. A failed job or a video uploaded before this feature can be queued from the same screen.
 

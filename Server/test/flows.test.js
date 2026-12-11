@@ -89,7 +89,7 @@ mock.method(global, "fetch", (url, options) => {
     fileRequests.push("status");
     return Response.json({ name: "files/test-lecture", state: "ACTIVE" });
   }
-  if (target === "https://generativelanguage.googleapis.com/v1beta/models/gemini-transcribe-1:generateContent") {
+  if (target === "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-transcribe:generateContent") {
     transcriptionRequests.push(JSON.parse(options.body));
     assert.equal(options.headers["x-goog-api-key"], "test-key-placeholder");
     assert.equal(options.headers["Content-Type"], "application/json");
@@ -463,7 +463,7 @@ test("long lectures use the Gemini Files API and clean up the audio after succes
   const previousModel = process.env.GEMINI_TRANSCRIPTION_MODEL;
   process.env.GEMINI_API_KEY = "test-key-placeholder";
   process.env.CLOUD_NAME = "codebud-test";
-  process.env.GEMINI_TRANSCRIPTION_MODEL = "gemini-transcribe-1";
+  process.env.GEMINI_TRANSCRIPTION_MODEL = "gemini-3.5-transcribe";
   try {
     transcriptionStatus = 200;
     assert.equal(await transcribeLecture(longLectureUrl), "A sample lecture transcript.");
